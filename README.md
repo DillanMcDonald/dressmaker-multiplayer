@@ -1,51 +1,120 @@
 ﻿# Dressmaker Multiplayer
 
-A BepInEx 5 plugin that adds a multiplayer "Dress-Off" mode to [Dressmaker](https://store.steampowered.com/app/4019220/).
+**Sew against your friends in [Dressmaker](https://store.steampowered.com/app/4019220/).** Take turns writing a brief, everyone sews a dress for it, then you all vote on the best one without knowing whose is whose.
 
-Each round one player sets the brief (occasion, a character's style, must-haves); the host's lobby settings fix the fabric budget and sewing time. Everyone sews to the brief, the setter included. When every dress is in, everyone ranks all the dresses anonymously (your own included) and the points are added up Borda-style: with N dresses, 1st place on a ballot is worth N-1 points, last is worth 0, plus an optional bonus point for meeting every must-have. Unspent gold carries over, so saving in one round buys more fabric in the next. The host picks how many times the brief goes around the table (default once, so each player sets one round); the best total wins.
+![A client at the desk with the round's brief](docs/images/client.jpg)
 
-## Status
+**[⬇ Download the installer](../../releases/latest)** · Windows · Free · Your career save is never touched
 
-- [x] Separate multiplayer save profile (career saves are never touched)
-- [x] Rounds built on the game's own commission system: objectives show in the sketchbook, cost cap enforced as a gold wallet; unspent gold carries over to the next round
-- [x] Submission capture: dress JSON, photo, objective scores
-- [x] Title screen **Multiplayer** button, Steam friends-only lobby, invites, ready-up, host settings, launch
-- [x] "Invite to Game" / "Join Game" in the Steam friends list while you're in a lobby
-- [x] **Join a friend** screen: friends currently in a lobby, with Steam avatars and Join buttons
-- [x] Brief editor for the round's setter, rotating setters; the chosen character walks up to deliver the brief
-- [x] Menus built from the game's own UI pieces (title-screen panel, buttons, option rows), so they match the main menu
-- [x] Dress photos shared peer to peer (Steam Networking Messages)
-- [x] Anonymous ranked-choice voting, round results, final podium, a look back at each round's best dress
+---
 
 ## Install
 
-Download `DressmakerMultiplayer-Setup-<version>.exe` from [Releases](../../releases) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
+1. Download **`DressmakerMultiplayer-Setup-….exe`** from the [latest release](../../releases/latest).
+2. Close Dressmaker, then run the installer and click through it. It finds the game for you.
+3. Start Dressmaker from Steam. You'll see **Multiplayer** on the title screen.
 
-- **Update:** run the newer installer; it installs over the old version in place.
-- **Uninstall:** *Settings → Apps → Dressmaker Multiplayer*. If the installer added BepInEx, it's removed too. If you already had BepInEx, you're asked whether to remove it (say No if you use other BepInEx mods). Your multiplayer saves and submissions are kept.
+> **"Windows protected your PC"?** The installer isn't code-signed, so Windows may warn you. Click **More info → Run anyway**.
 
-Close the game first; the installer will ask you to. Every player needs the same plugin version.
+Everyone who plays needs the mod installed. That's it — there's nothing else to set up.
 
-Already use BepInEx for other mods? The installer sees it and leaves it alone. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+![The title screen with the Multiplayer button](docs/images/title.jpg)
 
-## Build
+## Play with friends
 
-Requires the .NET 8 SDK and Dressmaker installed. The project compiles against metadata-only reference assemblies in `lib/refs` (type and member signatures only). They come from the game and Unity, so they aren't in this repo: generate them once from your install with `tools/update-refs.ps1` (pass `-GameDir` if the game isn't at the default Steam path), and again after a game update.
+1. **One person hosts.** *Multiplayer → Host a sewing circle.*
+2. **Everyone else joins.** *Multiplayer → Join a friend's circle*, then **Join** next to your friend's name. (Or use **Invite a friend**, or *Join Game* in the Steam friends list.)
+3. **Everyone clicks Ready to sew**, and the host clicks **Let's sew!**
+
+You need at least 2 players, and up to 8 can play.
+
+![The lobby, with the host's house rules](docs/images/lobby.jpg)
+
+## How a round works
+
+**1. One player writes the brief.** Pick the occasion (from the list, or type your own), the client, a minimum quality and up to six must-haves. Stuck for ideas? **Shuffle it all** writes a whole brief for a random client, in their style.
+
+![Writing the brief](docs/images/brief.jpg)
+
+**2. The client brings it to everyone's desk.** Accept the commission and the brief is in your sketchbook.
+
+**3. Everyone sews**, the brief-writer included. You get the fabric budget to spend in the shop, and the clock in the top-left shows how long is left. Hand in your dress the usual way and give it a name.
+
+![The brief in the sketchbook, with the round's clock](docs/images/sketchbook.jpg)
+
+**4. Everyone votes.** When the last dress is in, you all rank every dress, your own too, without seeing names. Then the results show who sewed what.
+
+**5. Next round, the next player writes the brief.** After the last round, the podium shows the winner, and you can look back at each round's best dress.
+
+<p align="center"><img src="docs/images/dress.jpg" width="360" alt="A finished dress from a match"></p>
+
+### Scoring
+
+- With N dresses, your 1st choice gets N−1 points, your 2nd gets N−2, and so on down to 0.
+- If the host turns it on, a dress that meets every must-have gets 1 bonus point.
+- Most points over all the rounds wins.
+
+### House rules (the host picks)
+
+| Setting | What it does |
+|---|---|
+| **Fabric budget** | Gold everyone gets each round to spend on fabric. Whatever you don't spend carries over to the next round. |
+| **Sewing time** | How long each round lasts (up to 60 minutes, or no limit). |
+| **Number of rounds** | How many times the brief goes around the table. *Once around* = everyone writes one brief. |
+| **Surprise brief difficulty** | How demanding **Shuffle it all** makes the brief: *Easygoing*, *Particular* or *Fussy*. |
+| **Bonus point** | 1 extra point for meeting every must-have. |
+
+### Handy to know
+
+- **Esc** opens the Dress-Off menu (settings, call time, leave the circle).
+- There are no hotkeys. Everything is in the menus.
+- The whole shop is unlocked in matches, and matches use their own save, so your career is left alone.
+
+## Updating
+
+If a friend has a newer version, you'll see **Update** instead of **Join** next to their circle. Click it, the game restarts on the new version, and you can join. (You can also just run the newer installer.)
+
+Everyone in a match must be on the same version.
+
+## Uninstalling
+
+*Windows Settings → Apps → Dressmaker Multiplayer → Uninstall.*
+
+If the installer added BepInEx (the mod loader), it's removed as well. If you already had BepInEx for other mods, you'll be asked first — say **No** to keep your other mods working.
+
+## Questions
+
+**Will this mess up my save?** No. Matches use a separate save; your career save is never written to.
+
+**I already use other BepInEx mods.** That's fine. The installer sees BepInEx is there and leaves it alone.
+
+**I can't see my friend's circle.** Make sure you're Steam friends, they're hosting, and you've both got the mod. Then click **Look again**. Or ask them to use **Invite a friend**.
+
+**What's new?** See the [changelog](CHANGELOG.md).
+
+---
+
+## For developers
+
+<details>
+<summary>Building from source</summary>
+
+A [BepInEx 5](https://github.com/BepInEx/BepInEx) plugin (HarmonyX, Unity uGUI/TMP, Steamworks.NET). Lobbies are Steam friends-only lobbies with the host as authority; dress photos go peer to peer over Steam Networking Messages.
+
+Requires the .NET 8 SDK and Dressmaker installed. The project compiles against metadata-only reference assemblies in `lib/refs`. They come from the game and Unity, so they aren't in this repo: generate them once from your install with `tools/update-refs.ps1` (pass `-GameDir` if the game isn't at the default Steam path), and again after a game update.
 
 ```
 dotnet build -c Release
 ```
 
-If the game is installed at the default Steam path (or you pass `-p:GameDir=...`), the build also copies the DLL into `BepInEx/plugins`.
+If the game is at the default Steam path (or you pass `-p:GameDir=...`), the build also copies the DLL into `BepInEx/plugins`.
 
-Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), `installer/DressmakerMultiplayer.iss`.
+The installer uses [Inno Setup 6](https://jrsoftware.org/isinfo.php): `installer/DressmakerMultiplayer.iss`.
 
-## Releases
+Releases are built by a private pipeline that holds the reference assemblies. It builds the plugin and the installer (with BepInEx bundled), tests a fresh install, an update and an uninstall, and publishes them here. The in-game **Update** button downloads the plugin DLL from the latest release.
 
-Releases are built by a private pipeline that holds the reference assemblies: it builds the plugin and the installer (with BepInEx bundled), smoke-tests a fresh install, an update and an uninstall in a fake game folder, and publishes the installer here. In game, a player on an older version sees **Update** next to a newer friend's circle, which downloads the latest release, installs it and restarts the game.
+</details>
 
-## Playing
+---
 
-Everything is in the menus: **Multiplayer** on the title screen to host or join a sewing circle; the round's setter gets the brief editor by itself; voting opens once every dress is in, and the host moves things on from the results screen. In a timed round, the clock in the top-left corner shows everyone how long is left. Esc opens the Dress-Off menu (settings, leave the circle, quit). To leave a match, use the pause menu's **Save and Quit**. There are no hotkeys.
-
-This is an unofficial fan mod, not affiliated with Cozy Lives or Free Lives.
+An unofficial fan mod, not affiliated with Cozy Lives or Free Lives.
