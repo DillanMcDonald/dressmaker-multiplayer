@@ -78,7 +78,11 @@ Everyone in a match must be on the same version.
 
 ## Uninstalling
 
-*Windows Settings → Apps → Dressmaker Multiplayer → Uninstall.*
+*Windows Settings → Apps → **Dressmaker Multiplayer (mod for Dressmaker)** → Uninstall.*
+
+The uninstaller itself is `unins000.exe` in your Dressmaker game folder (in Steam: right-click Dressmaker → *Manage → Browse local files*). You can run it from there too.
+
+Don't see it in Apps? Then the mod wasn't put there by the installer (for example, you copied the DLL in by hand). Run the installer once and it will show up.
 
 If the installer added BepInEx (the mod loader), it's removed as well. If you already had BepInEx for other mods, you'll be asked first — say **No** to keep your other mods working.
 
