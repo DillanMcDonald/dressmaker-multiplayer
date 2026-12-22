@@ -93,7 +93,8 @@ namespace DressmakerVersus
             pp.cutouts.Clear();
             int saved = Mathf.Max(0, Savings);
             int wallet = Mathf.Max(0, spec.costCap) + saved;
-            gm.AddGold(wallet - pp.gold);
+            pp.gold = wallet;
+            gm.AddGold(0); // refreshes the gold display without a "-n" popup when the wallet shrinks
             gm.BeginCommission(quest);
 
             Current = new RoundState

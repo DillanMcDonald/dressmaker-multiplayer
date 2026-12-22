@@ -74,10 +74,19 @@ namespace DressmakerVersus
             // accessories. No "new" markers, since everything is new in a fresh versus save.
             pp.UnlockEverything();
             UnlockHiddenItems(pp);
+            // The hidden set includes unfinished fabrics with no material (88 of them). The shop throws building
+            // their bolts, which leaves the shelf half-filled and breaks the scene change; the game itself drops
+            // them on load, so do the same. Same for accessories with no model.
+            pp.unlockedFabrics.RemoveAll(f => f == null || f.material == null);
+            pp.unlockedAccessories.RemoveAll(a => a == null || a.prefab == null);
+            // Patterns no character or story step unlocks: only the finished ones (the Empire Princess pair);
+            // the rest are designer stubs with no icon, sketch or meshes that would break the sketchbook.
+            foreach (var gc in GarmentComponent.AllGarmentComponents)
+                if (!pp.unlockedPatterns.Contains(gc) && IsFinished(gc))
+                    pp.unlockedPatterns.Add(gc);
             pp.newFabrics.Clear();
             pp.newAccessories.Clear();
-            Plugin.Log.LogInfo($"Versus shop unlocked: {pp.unlockedFabrics.Count}/{Fabric.AllFabrics.Length} fabrics, " +
-                               // (accessories with no model are unfinished and never shown; the game drops them on load)
+            Plugin.Log.LogInfo($"Versus shop unlocked: {pp.unlockedFabrics.Count}/{Fabric.AllFabrics.Count(f => f.material != null)} fabrics, " +
                                $"{pp.unlockedAccessories.Count}/{AccessoryDefinition.AllAccessoryDefinitions.Count(a => a.prefab != null)} accessories, " +
                                $"{pp.unlockedPatterns.Count}/{GarmentComponent.AllGarmentComponents.Length} patterns");
             foreach (var f in typeof(SaveProfile).GetFields())
@@ -87,5 +96,10 @@ namespace DressmakerVersus
 
             Match.OnInGame();
         }
+
+        /// <summary>A pattern with an icon, a sketch and a mesh for every panel; unfinished ones have none of these.</summary>
+        private static bool IsFinished(GarmentComponent gc) =>
+            gc != null && gc.icon != null && gc.variations != null && gc.variations.Count > 0 &&
+            gc.variations.All(v => v.sketchedSprite != null && v.panels.Count > 0 && v.panels.All(p => p.mannequinMesh != null));
     }
 }
