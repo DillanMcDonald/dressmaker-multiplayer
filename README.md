@@ -19,7 +19,7 @@ Each round one player sets the brief (occasion, a character's style, must-haves)
 
 ## Install
 
-Download `DressmakerMultiplayer-Setup-<version>.exe` from [Releases](../../releases) (or the latest CI run's artifacts) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
+Download `DressmakerMultiplayer-Setup-<version>.exe` from [Releases](../../releases) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
 
 - **Update:** run the newer installer; it installs over the old version in place.
 - **Uninstall:** *Settings → Apps → Dressmaker Multiplayer*. If the installer added BepInEx, it's removed too. If you already had BepInEx, you're asked whether to remove it (say No if you use other BepInEx mods). Your multiplayer saves and submissions are kept.
@@ -30,7 +30,7 @@ Manual install: install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases)
 
 ## Build
 
-Requires the .NET 8 SDK. The game isn't needed to compile: the project builds against metadata-only reference assemblies in `lib/refs` (no game code, just type and member signatures). After a game update, regenerate them from your install with `tools/update-refs.ps1` and commit.
+Requires the .NET 8 SDK and Dressmaker installed. The project compiles against metadata-only reference assemblies in `lib/refs` (type and member signatures only). They come from the game and Unity, so they aren't in this repo: generate them once from your install with `tools/update-refs.ps1` (pass `-GameDir` if the game isn't at the default Steam path), and again after a game update.
 
 ```
 dotnet build -c Release
@@ -40,9 +40,9 @@ If the game is installed at the default Steam path (or you pass `-p:GameDir=...`
 
 Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), `installer/DressmakerMultiplayer.iss`.
 
-## CI
+## Releases
 
-`.github/workflows/build.yml` runs on every push and PR: builds the plugin, builds the installer with BepInEx bundled, then smoke-tests a fresh install, an update and an uninstall in a fake game folder, plus an uninstall that must keep a BepInEx that was already there. Pushing a tag `vX.Y.Z` (matching `Version` in `src/Plugin.cs`) publishes a GitHub release with the installer.
+Releases are built by a private pipeline that holds the reference assemblies: it builds the plugin and the installer (with BepInEx bundled), smoke-tests a fresh install, an update and an uninstall in a fake game folder, and publishes the installer here. In game, a player on an older version sees **Update** next to a newer friend's circle, which downloads the latest release, installs it and restarts the game.
 
 ## Playing
 

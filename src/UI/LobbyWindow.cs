@@ -71,6 +71,7 @@ namespace DressmakerVersus
                 : _browsing ? View.Friends : View.Home;
             if (view != _view) Show(view);
             if (_view == View.Friends && Time.unscaledTime >= _nextFriendScan) RefreshFriends();
+            if (_view == View.Friends && _joinStatus != null && Updater.Status != "" && _joinStatus.text != Updater.Status) _joinStatus.text = Updater.Status;
             if (_view == View.Lobby && Time.unscaledTime >= _avatarRetryAt) { _avatarRetryAt = float.PositiveInfinity; _dirty = true; }
             if (!_dirty) return;
             _dirty = false;
@@ -197,15 +198,18 @@ namespace DressmakerVersus
                 Theme.Size(Theme.Text(row, f.name, 34, singleLine: true, fit: true), -1, 64, 1);
 
                 bool mismatch = !string.IsNullOrEmpty(f.version) && f.version != Plugin.Version;
+                bool behind = mismatch && Updater.IsNewer(f.version);
                 if (mismatch)
                 {
-                    var note = Theme.Text(row, $"They're on v{f.version}, you're on v{Plugin.Version}", 24,
+                    var note = Theme.Text(row, behind ? $"They're on v{f.version}, you're on v{Plugin.Version}" : $"They need to update to v{Plugin.Version}", 24,
                         align: TextAlignmentOptions.Right, singleLine: true, fit: true);
                     note.color = Theme.Accent;
                     Theme.Size(note, 360, 64);
                 }
                 var lobby = f.lobby;
-                Theme.SetEnabled(Theme.Button(row, "Join", () => SteamLobby.Join(lobby), 180, 60, 30), !mismatch);
+                // We're behind: offer the update in place of Join (it downloads the newest release and restarts the game).
+                if (behind) Theme.Button(row, "Update", Updater.Start, 180, 60, 30);
+                else Theme.SetEnabled(Theme.Button(row, "Join", () => SteamLobby.Join(lobby), 180, 60, 30), !mismatch);
             }
         }
 

@@ -461,7 +461,8 @@ namespace DressmakerVersus
             var holder = NewRect("RoundedPicture", parent);
             Size(holder, width, height < 0 ? width : height);
 
-            var clip = SlicedImage(holder, _panel.GetComponent<Image>(), "Clip");
+            float side = Mathf.Min(width, height < 0 ? width : height);
+            var clip = RoundedImage(holder, "Clip", ring: false, side);
             clip.gameObject.AddComponent<Mask>().showMaskGraphic = false;
             var pic = NewRect("Picture", clip.transform).gameObject.AddComponent<RawImage>();
             Stretch(pic.rectTransform);
@@ -478,9 +479,49 @@ namespace DressmakerVersus
             }
             SetPicture(pic, texture);
 
-            // Border ring as a sibling of the mask so it isn't clipped.
-            SlicedImage(holder, _group.GetComponent<Image>(), "Border").color = Ink;
+            // Thin ink ring as a sibling of the mask, so it isn't clipped and covers the mask's hard edge.
+            RoundedImage(holder, "Border", ring: true, side).color = Ink;
             return pic;
+        }
+
+        // A smooth rounded rectangle drawn once (the game's panel sprites have ornaments and ticks
+        // that look messy at avatar size). Fill for masks, ring for the border; both 9-sliced.
+        private const int RoundTex = 64, RoundRadius = 24;
+        private const float RoundRing = 3.5f;
+        private static Sprite _roundFill, _roundRing;
+
+        private static Image RoundedImage(Transform parent, string name, bool ring, float side)
+        {
+            var img = NewRect(name, parent).gameObject.AddComponent<Image>();
+            Stretch(img.rectTransform);
+            img.sprite = ring ? (_roundRing ?? (_roundRing = RoundedSprite(true))) : (_roundFill ?? (_roundFill = RoundedSprite(false)));
+            img.type = Image.Type.Sliced;
+            // Corner radius about a fifth of the picture, so small avatars and big photos look alike.
+            img.pixelsPerUnitMultiplier = RoundRadius / Mathf.Clamp(side * 0.2f, 8f, 26f);
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private static Sprite RoundedSprite(bool ring)
+        {
+            var tex = new Texture2D(RoundTex, RoundTex, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[RoundTex * RoundTex];
+            float half = RoundTex / 2f, inner = half - RoundRadius;
+            for (int y = 0; y < RoundTex; y++)
+                for (int x = 0; x < RoundTex; x++)
+                {
+                    // Signed distance from the rounded-rect edge (negative inside), sampled at pixel centres.
+                    float qx = Mathf.Max(Mathf.Abs(x + 0.5f - half) - inner, 0f), qy = Mathf.Max(Mathf.Abs(y + 0.5f - half) - inner, 0f);
+                    float d = Mathf.Sqrt(qx * qx + qy * qy) - RoundRadius + 0.5f;
+                    float a = Mathf.Clamp01(0.5f - d);
+                    if (ring) a -= Mathf.Clamp01(0.5f - (d + RoundRing));
+                    px[y * RoundTex + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255));
+                }
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            Object.DontDestroyOnLoad(tex);
+            float b = RoundRadius;
+            return Sprite.Create(tex, new Rect(0, 0, RoundTex, RoundTex), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
         }
 
         /// <summary>Plays one of the game's SoundController sounds by field name, e.g. "buttonClick" (SoundManager.dll isn't referenced).</summary>

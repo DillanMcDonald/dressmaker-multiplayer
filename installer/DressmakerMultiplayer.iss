@@ -54,7 +54,16 @@ Type: filesandordirs; Name: "{app}\BepInEx\plugins\DressmakerVersus"
 [UninstallDelete]
 Type: dirifempty; Name: "{app}\BepInEx\plugins\DressmakerMultiplayer"
 
+[Run]
+; The in-game updater passes /RELAUNCH so the game comes back once the update is in.
+Filename: "steam://rungameid/4019220"; Flags: shellexec nowait; Check: WantRelaunch
+
 [Code]
+function WantRelaunch(): Boolean;
+begin
+  Result := Pos('/RELAUNCH', UpperCase(GetCmdTail())) > 0;
+end;
+
 var
   BepInExWasPresent: Boolean;
 

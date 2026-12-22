@@ -254,7 +254,8 @@ namespace DressmakerVersus.Net
             if (!weAreOwner && !string.IsNullOrEmpty(hostVersion) && hostVersion != Plugin.Version)
             {
                 SteamMatchmaking.LeaveLobby(id);
-                Status = $"The host is on v{hostVersion} and you're on v{Plugin.Version}. You both need the same version to sew together.";
+                Status = $"The host is on v{hostVersion} and you're on v{Plugin.Version}. You both need the same version to sew together." +
+                         (Updater.IsNewer(hostVersion) ? " Update from \"Join a friend's circle\"." : "");
                 Notify.Show(Status, 6f);
                 return;
             }
