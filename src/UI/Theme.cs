@@ -342,6 +342,10 @@ namespace DressmakerVersus
             input.selectionColor = Accent.WithAlpha(0.35f);
             input.targetGraphic = fill;
             input.pointSize = text.fontSize;
+            // AddComponent ran OnEnable before the text parts were assigned, so TMP skipped making the caret and
+            // hooking the label. Re-enable now that they're set.
+            box.gameObject.SetActive(false);
+            box.gameObject.SetActive(true);
             return input;
         }
 

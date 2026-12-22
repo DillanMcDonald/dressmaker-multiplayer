@@ -177,6 +177,7 @@ namespace DressmakerVersus
     {
         private static bool Prefix(GameManager __instance)
         {
+            if (NameDressWindow.IsOpen) return false; // Esc while naming the dress only leaves the text box
             if (!Match.Active || !VersusProfile.InGame) return true;
             if (__instance.optionsMenu.IsShowing)
             {
