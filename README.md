@@ -2,7 +2,7 @@
 
 A BepInEx 5 plugin that adds a multiplayer "Dress-Off" mode to [Dressmaker](https://store.steampowered.com/app/4019220/).
 
-Each round one player is the judge and writes the brief (theme, a character's style, objectives, cost cap, time limit); everyone else designs a dress for it. Dresses are submitted anonymously and the judge ranks them. Everyone judges once.
+Each round one player sets the brief (occasion, a character's style, must-haves); the host's lobby settings fix the fabric budget and sewing time. Everyone sews to the brief, the setter included. When every dress is in, everyone ranks all the dresses anonymously (your own included) and the points are added up Borda-style: with N dresses, 1st place on a ballot is worth N-1 points, last is worth 0, plus an optional bonus point for meeting every must-have. Each player sets one round; the best total wins.
 
 ## Status
 
@@ -12,10 +12,10 @@ Each round one player is the judge and writes the brief (theme, a character's st
 - [x] Title screen **Multiplayer** button, Steam friends-only lobby, invites, ready-up, host settings, launch
 - [x] "Invite to Game" / "Join Game" in the Steam friends list while you're in a lobby
 - [x] **Join a friend** screen: friends currently in a lobby, with Steam avatars and Join buttons
-- [x] Judge brief editor, random judge rotation, designers start automatically
+- [x] Brief editor for the round's setter, rotating setters; the chosen character walks up to deliver the brief
 - [x] Menus built from the game's own UI pieces (title-screen panel, buttons, option rows), so they match the main menu
-- [ ] Sending dresses/photos to the judge (Steam P2P)
-- [ ] Anonymous ranking screen, scoring, final podium
+- [x] Dress photos shared peer to peer (Steam Networking Messages)
+- [x] Anonymous ranked-choice voting, round results, final podium, a look back at each round's best dress
 
 ## Install
 
@@ -46,6 +46,6 @@ Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), `installer/Dressma
 
 ## Playing
 
-Everything is in the menus: **Multiplayer** on the title screen to host or join a sewing circle; the judge's brief opens by itself; the host gets a **Next round** button once every dress is in. In a timed round, the clock in the top-left corner shows everyone how long is left. Esc opens the Dress-Off menu (settings, leave the circle, quit). To leave a match, use the pause menu's **Save and Quit**. There are no hotkeys.
+Everything is in the menus: **Multiplayer** on the title screen to host or join a sewing circle; the round's setter gets the brief editor by itself; voting opens once every dress is in, and the host moves things on from the results screen. In a timed round, the clock in the top-left corner shows everyone how long is left. Esc opens the Dress-Off menu (settings, leave the circle, quit). To leave a match, use the pause menu's **Save and Quit**. There are no hotkeys.
 
 This is an unofficial fan mod, not affiliated with Cozy Lives or Free Lives.

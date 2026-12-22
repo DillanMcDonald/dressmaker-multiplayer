@@ -15,8 +15,8 @@ namespace DressmakerVersus
             yield return null;
             Theme.Capture();
 
-            var buttons = Object.FindObjectsByType<Button>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-            var play = buttons.FirstOrDefault(b => Calls(b, "Play"));
+            var buttons = Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var play = buttons.Where(b => Calls(b, "Play")).OrderByDescending(b => b.gameObject.activeInHierarchy).FirstOrDefault();
             if (play == null)
             {
                 Plugin.Log.LogWarning("Title Play button not found; Multiplayer button not added.");

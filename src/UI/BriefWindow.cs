@@ -9,8 +9,8 @@ using Object = UnityEngine.Object;
 
 namespace DressmakerVersus
 {
-    /// <summary>The judge writes the round brief: occasion, a character's style, must-haves, budget and time.</summary>
-    internal static class JudgeBriefWindow
+    /// <summary>This round's setter writes the brief: occasion, a character's style and must-haves. Budget and time are the lobby's.</summary>
+    internal static class BriefWindow
     {
         private const int MaxObjectives = 6; // more doesn't fit the list, and is no fun to sew
 
@@ -124,19 +124,19 @@ namespace DressmakerVersus
 
         private static void Build()
         {
-            if (!Theme.Ready) { Plugin.Log.LogError("Judge menu unavailable: menu templates weren't captured."); return; }
+            if (!Theme.Ready) { Plugin.Log.LogError("Brief menu unavailable: menu templates weren't captured."); return; }
             Close();
-            _canvas = Theme.Canvas("DressmakerVersus.JudgeBrief", 90);
+            _canvas = Theme.Canvas("DressmakerVersus.Brief", 90);
 
             _full = Theme.NewRect("Full", _canvas.transform).gameObject;
             Theme.Stretch((RectTransform)_full.transform);
             Theme.Backdrop(_full.transform, 0.55f);
             // Centred in the space under the status bar.
-            var panel = Theme.Panel(_full.transform, $"Round {Match.RoundIndex + 1}: you're the judge",
+            var panel = Theme.Panel(_full.transform, $"Round {Match.RoundIndex + 1}: you set the brief",
                 new Vector2(1560, PanelHeight), -Theme.StatusBarInset / 2);
 
             var body = Theme.Column(panel, -1, 14);
-            Theme.Text(body, "Tell the others what you're after. They'll find your brief in their sketchbook, but they won't know who wrote it.",
+            Theme.Text(body, "Tell everyone what you're after. You'll sew to it too, and at the end you'll all vote on the dresses.",
                 26, body: true, align: TextAlignmentOptions.Center, fit: true).color = Theme.ButtonInk;
 
             var columns = Theme.Row(body, 32, TextAnchor.UpperCenter, fill: true);
@@ -226,7 +226,7 @@ namespace DressmakerVersus
             var spec = BuildSpec();
             try { BriefLoader.Build(spec); } // validate before sending
             catch (Exception e) { Notify.Show("Something's off with the brief: " + e.Message, 5f); return; }
-            Match.JudgeSendBrief(spec);
+            Match.SendBrief(spec);
         }
     }
 }

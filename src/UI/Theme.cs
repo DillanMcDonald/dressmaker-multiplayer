@@ -291,6 +291,15 @@ namespace DressmakerVersus
 
         public static void SetLabel(Button b, string label) => b.GetComponentInChildren<TMP_Text>(true).text = label;
 
+        /// <summary>Shows a button as switched on (pressed in, accent label) or back to normal.</summary>
+        public static void SetPressed(Button b, bool on)
+        {
+            if (b.targetGraphic != null) b.targetGraphic.color = on ? new Color(0.80f, 0.72f, 0.64f) : Color.white;
+            var t = b.GetComponentInChildren<TMP_Text>(true);
+            t.color = on ? Accent : ButtonInk;
+            t.richText = true;
+        }
+
         /// <summary>Dims and disables a control (or re-enables it).</summary>
         public static void SetEnabled(Selectable s, bool on)
         {
@@ -355,22 +364,54 @@ namespace DressmakerVersus
             return toggle;
         }
 
-        /// <summary>Picture with the game's rounded-corner shape (masked by its roundedButton sprite) and a thin border.</summary>
-        public static void RoundedPicture(Transform parent, Texture texture, float size)
+        /// <summary>
+        /// Picture with the game's rounded-corner shape (masked by its roundedButton sprite) and a thin border.
+        /// Square unless a height is given. Set the returned image's texture later if it isn't ready yet;
+        /// until then the faint placeholder shows the caption, if one is given.
+        /// </summary>
+        public static RawImage RoundedPicture(Transform parent, Texture texture, float width, float height = -1, string caption = null)
         {
             var holder = NewRect("RoundedPicture", parent);
-            Size(holder, size, size);
+            Size(holder, width, height < 0 ? width : height);
 
             var clip = SlicedImage(holder, _panel.GetComponent<Image>(), "Clip");
             clip.gameObject.AddComponent<Mask>().showMaskGraphic = false;
             var pic = NewRect("Picture", clip.transform).gameObject.AddComponent<RawImage>();
             Stretch(pic.rectTransform);
-            pic.texture = texture;
             pic.raycastTarget = false;
-            if (texture == null) pic.color = new Color(0, 0, 0, 0.15f);
+            if (!string.IsNullOrEmpty(caption))
+            {
+                var note = Text(holder, caption, Mathf.Clamp((height < 0 ? width : height) / 6f, 18, 32), body: true,
+                    align: TextAlignmentOptions.Center, fit: true);
+                note.name = "Caption";
+                note.color = ButtonInk;
+                Stretch(note.rectTransform);
+                note.margin = new Vector4(8, 4, 8, 4);
+                IgnoreLayout(note);
+            }
+            SetPicture(pic, texture);
 
             // Border ring as a sibling of the mask so it isn't clipped.
             SlicedImage(holder, _group.GetComponent<Image>(), "Border").color = Ink;
+            return pic;
+        }
+
+        /// <summary>Plays one of the game's SoundController sounds by field name, e.g. "buttonClick" (SoundManager.dll isn't referenced).</summary>
+        public static void Sound(string field)
+        {
+            if (!SingletonBehaviour<SoundController>.HasInstance) return;
+            var bank = HarmonyLib.Traverse.Create(SingletonBehaviour<SoundController>.Instance).Field(field).GetValue();
+            var play = bank == null ? null : System.Linq.Enumerable.FirstOrDefault(bank.GetType().GetMethods(), m => m.Name == "Play");
+            play?.Invoke(bank, System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(play.GetParameters(), p => p.HasDefaultValue ? p.DefaultValue : null)));
+        }
+
+        /// <summary>Show a texture in a RoundedPicture (a faint placeholder while it's null).</summary>
+        public static void SetPicture(RawImage pic, Texture texture)
+        {
+            pic.texture = texture;
+            pic.color = texture == null ? new Color(0, 0, 0, 0.15f) : Color.white;
+            var caption = pic.transform.parent.parent.Find("Caption");
+            if (caption != null) caption.gameObject.SetActive(texture == null);
         }
 
         /// <summary>Dark name tab (the save menu's header), used for the status bar.</summary>
@@ -384,18 +425,29 @@ namespace DressmakerVersus
             return t;
         }
 
-        /// <summary>The game's blue message bubble: rounded, sized to its one line of white text.</summary>
+        /// <summary>
+        /// Message note in the game's paper style: the warm card of its panels, an ink border ring,
+        /// a soft drop shadow and one line of ink text, sized to fit.
+        /// </summary>
         public static RectTransform Bubble(Transform parent, string text)
         {
             var rt = NewRect("Bubble", parent);
-            var back = rt.gameObject.AddComponent<Image>();
-            back.sprite = _panel.GetComponent<Image>().sprite;
-            back.type = Image.Type.Sliced;
-            back.pixelsPerUnitMultiplier = _panel.GetComponent<Image>().pixelsPerUnitMultiplier;
-            back.color = new Color(0.192f, 0.538f, 0.792f, 0.933f); // the game's notification blue
-            back.raycastTarget = false;
+            var shadow = SlicedImage(rt, _panel.GetComponent<Image>(), "Shadow");
+            shadow.color = new Color(0, 0, 0, 0.28f);
+            shadow.rectTransform.offsetMin = new Vector2(2, -6);
+            shadow.rectTransform.offsetMax = new Vector2(2, -6);
+            IgnoreLayout(shadow.transform);
+            var card = SlicedImage(rt, _panel.GetComponent<Image>(), "Card");
+            card.color = _panel.GetComponent<Image>().color;
+            IgnoreLayout(card.transform);
+            var ring = SlicedImage(rt, _group.GetComponent<Image>(), "Border");
+            ring.color = Ink;
+            ring.rectTransform.offsetMin = new Vector2(6, 6);
+            ring.rectTransform.offsetMax = new Vector2(-6, -6);
+            IgnoreLayout(ring.transform);
+
             var row = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.padding = new RectOffset(24, 24, 10, 10);
+            row.padding = new RectOffset(34, 34, 16, 16);
             row.childControlWidth = row.childControlHeight = true;
             row.childForceExpandWidth = row.childForceExpandHeight = false;
             var fit = rt.gameObject.AddComponent<ContentSizeFitter>();
@@ -403,7 +455,7 @@ namespace DressmakerVersus
             var t = Text(rt, text, 30, singleLine: true);
             t.enableAutoSizing = false;
             t.fontSize = 30;
-            t.color = Color.white;
+            t.color = Ink;
             t.raycastTarget = false;
             rt.gameObject.AddComponent<CanvasGroup>();
             return rt;

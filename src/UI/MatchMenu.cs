@@ -37,7 +37,7 @@ namespace DressmakerVersus
         {
             if (!Theme.Ready) { Plugin.Log.LogError("Match menu unavailable: menu templates weren't captured."); return; }
             Close();
-            Sound("pauseOpenSound");
+            Theme.Sound("pauseOpenSound");
             _canvas = Theme.Canvas("DressmakerVersus.MatchMenu", 110);
             Theme.Backdrop(_canvas.transform, 0.6f);
             var panel = Theme.Panel(_canvas.transform, "Dress-Off", new Vector2(1240, 760));
@@ -51,7 +51,7 @@ namespace DressmakerVersus
             if (_canvas == null) return;
             Object.Destroy(_canvas.gameObject);
             _canvas = null;
-            Sound("pauseCloseSound");
+            Theme.Sound("pauseCloseSound");
         }
 
         public static void Update()
@@ -100,36 +100,37 @@ namespace DressmakerVersus
         private static void Refresh()
         {
             _status.text = Match.StatusLine() ?? "";
-            bool canAdvance = Match.Phase == MatchPhase.AllSubmitted;
+            bool canAdvance = Match.CanAdvance;
             _nextRound.gameObject.SetActive(SteamLobby.IsHost);
             Theme.SetEnabled(_nextRound, canAdvance);
-            Theme.SetLabel(_nextRound, canAdvance ? "Next round" : "Next round (once every dress is in)");
+            Theme.SetLabel(_nextRound, canAdvance ? "Next round" : "Next round (after the vote)");
 
             _players.DestroyChildren();
-            for (int i = 0; i < Match.JudgeOrder.Count; i++)
+            foreach (var id in Match.SetterOrder)
             {
-                var id = Match.JudgeOrder[i];
                 var row = Theme.Row(_players, 12);
                 Theme.Size(row, -1, 48);
                 Theme.Size(Theme.Text(row, SteamLobby.Name(id) + (id == SteamLobby.Me ? "  (you)" : ""), 30,
                     singleLine: true, fit: true), -1, 48, 1);
-                var state = Theme.Text(row, PlayerState(id, i), 28, align: TextAlignmentOptions.Right, singleLine: true, fit: true);
-                state.color = id == Match.Judge ? Theme.Accent : Theme.ButtonInk;
-                Theme.Size(state, 200, 48);
+                var state = Theme.Text(row, PlayerState(id), 28, align: TextAlignmentOptions.Right, singleLine: true, fit: true);
+                state.color = id == Match.Setter && Match.Phase == MatchPhase.Briefing ? Theme.Accent : Theme.ButtonInk;
+                Theme.Size(state, 170, 48);
+                var pts = Theme.Text(row, (Match.Totals.TryGetValue(id, out int t) ? t : 0) + " pts", 28,
+                    align: TextAlignmentOptions.Right, singleLine: true);
+                Theme.Size(pts, 90, 48);
             }
         }
 
-        private static string PlayerState(CSteamID id, int seat)
+        private static string PlayerState(CSteamID id)
         {
             if (SteamLobby.Find(id) == null) return "Left";
-            if (id == Match.Judge) return "Judging";
             switch (Match.Phase)
             {
                 case MatchPhase.Loading: return "Arriving";
-                case MatchPhase.Briefing: return "Waiting";
-                case MatchPhase.Designing:
-                case MatchPhase.AllSubmitted: return Match.Submissions.ContainsKey(id) ? "Dress is in" : "Sewing";
-                default: return seat < Match.RoundIndex ? "Judged" : "";
+                case MatchPhase.Briefing: return id == Match.Setter ? "Setting the brief" : "Waiting";
+                case MatchPhase.Designing: return Match.Submissions.ContainsKey(id) ? "Dress is in" : "Sewing";
+                case MatchPhase.Voting: return Match.Ballots.ContainsKey(id) ? "Voted" : "Voting";
+                default: return "";
             }
         }
 
@@ -169,15 +170,6 @@ namespace DressmakerVersus
             PlayerProgress.Save();
             Application.Quit();
         }
-
-        /// <summary>Plays one of the game's UI sounds by field name (SoundManager.dll isn't referenced).</summary>
-        private static void Sound(string field)
-        {
-            if (!SingletonBehaviour<SoundController>.HasInstance) return;
-            var bank = Traverse.Create(SingletonBehaviour<SoundController>.Instance).Field(field).GetValue();
-            var play = bank == null ? null : AccessTools.Method(bank.GetType(), "Play");
-            play?.Invoke(bank, play.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray());
-        }
     }
 
     /// <summary>Esc during a match opens the Dress-Off menu; from the game's settings it goes back to it.</summary>
@@ -201,7 +193,7 @@ namespace DressmakerVersus
     [HarmonyPatch(typeof(GameManager), nameof(GameManager.IsPaused), MethodType.Getter)]
     internal static class MatchMenuPausedPatch
     {
-        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen;
+        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsOpen;
     }
 
     /// <summary>

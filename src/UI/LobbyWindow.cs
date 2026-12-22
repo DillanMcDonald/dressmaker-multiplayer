@@ -129,10 +129,10 @@ namespace DressmakerVersus
         {
             Theme.Text(_body, "Dress-Off", 48, align: TextAlignmentOptions.Center);
             Theme.Text(_body,
-                "Gather your friends around the cutting table! Each round, one of you takes the judge's chair and writes the brief: " +
-                "the occasion, whose style to follow, what the dress must have and how much there is to spend on fabric. " +
-                "Everyone else sews something to match. The judge ranks the dresses without knowing whose is whose, " +
-                "and everyone gets a turn in the chair.", 30, align: TextAlignmentOptions.Center);
+                "Gather your friends around the cutting table! Each round, one of you sets the brief: the occasion, " +
+                "whose style to follow and what the dress must have. Then everyone sews to it, setter included. " +
+                "When the last dress is in, you all rank them without knowing whose is whose, " +
+                "and everyone gets a turn setting the brief.", 30, align: TextAlignmentOptions.Center);
             Theme.Spacer(_body, 0, 1);
             var choices = Theme.Row(_body, 48);
             Theme.Button(choices, "Host a sewing circle", SteamLobby.Create, 470, 84, 36);
@@ -267,7 +267,8 @@ namespace DressmakerVersus
             Theme.SetEnabled(_bonus, host);
 
             bool ready = SteamLobby.Find(SteamLobby.Me)?.ready == true;
-            Theme.SetLabel(_ready, ready ? "Ready!" : "Ready to sew");
+            Theme.SetLabel(_ready, ready ? "Ready!<size=70%>\n(click to unready)</size>" : "Ready to sew");
+            Theme.SetPressed(_ready, ready);
             _launch.gameObject.SetActive(host);
             if (host)
             {

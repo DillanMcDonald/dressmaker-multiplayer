@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace DressmakerVersus
 {
-    /// <summary>What the judge sets for a round. Sent to every player as JSON.</summary>
+    /// <summary>What the setter sets for a round. Sent to every player as JSON.</summary>
     public class BriefSpec
     {
         public string theme;              // QuestBrief name; null/empty = random

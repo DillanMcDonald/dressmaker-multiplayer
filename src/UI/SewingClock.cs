@@ -7,7 +7,7 @@ namespace DressmakerVersus
     /// <summary>
     /// Pocket-watch in the top-left corner of the play area while a timed round runs: a ring that drains
     /// with the time left, turning red for the last minute and ticking for the last ten seconds.
-    /// Everyone sees it, the judge included.
+    /// Everyone sees it.
     /// </summary>
     internal static class SewingClock
     {

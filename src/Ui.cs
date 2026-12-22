@@ -10,8 +10,8 @@ using Object = UnityEngine.Object;
 namespace DressmakerVersus
 {
     /// <summary>
-    /// The game's blue message bubbles, shown centred under the status bar and above every mod menu.
-    /// Drawn by the mod in the game's bubble style; the game's own handler (top-left, under our menus) isn't used.
+    /// Message notes, shown centred under the status bar and above every mod menu,
+    /// drawn as small paper cards in the game's panel style.
     /// </summary>
     internal static class Notify
     {
@@ -28,11 +28,10 @@ namespace DressmakerVersus
             Plugin.Instance.StartCoroutine(Play(bubble.GetComponent<CanvasGroup>(), seconds));
         }
 
-        /// <summary>Under whatever sits at the top centre: the status bar, the judge's "Round N" tab, or the host's Next round button.</summary>
+        /// <summary>Under whatever sits at the top centre: the status bar or the setter's "Round N" tab.</summary>
         private static float Below()
         {
-            if (JudgeBriefWindow.ShowingBrief) return JudgeBriefWindow.HeaderBottom + 12;
-            if (Overlay.NextRoundShown) return Theme.StatusBarInset + 72;
+            if (BriefWindow.ShowingBrief) return BriefWindow.HeaderBottom + 12;
             return Theme.StatusBarInset;
         }
 
@@ -59,7 +58,7 @@ namespace DressmakerVersus
             {
                 float k = 1f - Mathf.Pow(1f - t / 0.25f, 4); // quartic out, like the game's
                 group.alpha = k;
-                group.transform.localScale = Vector3.one * Mathf.Lerp(0.85f, 1f, k);
+                group.transform.localScale = Vector3.one * Mathf.Lerp(0.92f, 1f, k);
                 yield return null;
             }
             if (group == null) yield break;
@@ -76,27 +75,23 @@ namespace DressmakerVersus
     }
 
     /// <summary>
-    /// Status bar at the top of the screen, drawn as the game's dark name tab, plus the match host's
-    /// "Next round" button under it. Everything a player needs is shown here or in the menus; no hotkeys.
+    /// Status bar at the top of the screen, drawn as the game's dark name tab.
+    /// Everything a player needs is shown here or in the menus; no hotkeys.
     /// </summary>
     internal static class Overlay
     {
         private static string _text;
         private static TMP_Text _label;
-        private static GameObject _root, _nextRound;
-
-        public static bool NextRoundShown => _nextRound != null && _nextRound.activeInHierarchy;
+        private static GameObject _root;
 
         public static void Update()
         {
             string text = Build();
-            bool next = text != null && Match.Phase == MatchPhase.AllSubmitted && SteamLobby.IsHost;
-            if (text == _text && (_nextRound == null || next == _nextRound.activeSelf)) return;
+            if (text == _text) return;
             if (_label == null && !Create()) return;
             _text = text;
             _root.SetActive(text != null);
             if (text != null) _label.text = text;
-            _nextRound.SetActive(next);
         }
 
         private static bool Create()
@@ -106,12 +101,6 @@ namespace DressmakerVersus
             _root = canvas.gameObject;
             _label = Theme.Pill(canvas.transform, "");
             Theme.Pin((RectTransform)_label.transform.parent, new Vector2(0.5f, 1f), new Vector2(0, -16));
-
-            var next = Theme.Button(canvas.transform, "Next round", Match.HostNextRound, 260, 60, 28);
-            var rt = (RectTransform)next.transform;
-            Theme.Pin(rt, new Vector2(0.5f, 1f), new Vector2(0, -Theme.StatusBarInset));
-            rt.sizeDelta = new Vector2(260, 60);
-            _nextRound = next.gameObject;
             return true;
         }
 
@@ -119,13 +108,13 @@ namespace DressmakerVersus
         {
             if (!VersusProfile.InGame) return null;
 
-            var r = Round.Current;
-            if (r != null)
+            if (!Match.Active) return null;
+            switch (Match.Phase)
             {
-                string tag = "Round " + (Match.RoundIndex + 1);
-                return $"{tag}  |  {r.themeName}  |  {PlayerProgress.Current.gold} of {r.costCap} gold left";
+                case MatchPhase.Loading: return "Waiting for everyone to arrive...";
+                case MatchPhase.Over: return "That's the match!";
+                default: return "Round " + (Match.RoundIndex + 1);
             }
-            return Match.Active ? Match.StatusLine() : null;
         }
     }
 }

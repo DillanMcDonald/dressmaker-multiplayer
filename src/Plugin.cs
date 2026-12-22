@@ -53,15 +53,19 @@ namespace DressmakerVersus
             StartCoroutine(TitleButton.Add());
             SteamLobby.EnsureHooked();
             SteamLobby.JoinPending();
+            if (Match.ReturnToLobbyPending) { Match.ReturnToLobbyPending = false; LobbyWindow.Open(); }
         }
 
         private void Update()
         {
             SteamLobby.EnsureHooked();
+            PhotoShare.EnsureHooked();
+            PhotoShare.Poll();
             Overlay.Update();
             SewingClock.Update();
             LobbyWindow.Update();
             MatchMenu.Update();
+            VoteWindow.Update();
 
             if (!VersusProfile.InGame) return;
             VersusProfile.EnsurePrepared();

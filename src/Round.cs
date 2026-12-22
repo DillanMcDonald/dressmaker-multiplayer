@@ -18,12 +18,13 @@ namespace DressmakerVersus
         public int timeLimitSeconds;
         public float startTime;
         public bool submitting;
+        public bool briefing;   // customer still at the front desk; the clock hasn't started
 
-        public float Elapsed => Time.realtimeSinceStartup - startTime;
+        public float Elapsed => briefing ? 0f : Time.realtimeSinceStartup - startTime;
         public float Remaining => timeLimitSeconds > 0 ? Mathf.Max(0f, timeLimitSeconds - Elapsed) : float.PositiveInfinity;
     }
 
-    /// <summary>Result record written next to each submission (and later sent to the judge).</summary>
+    /// <summary>Result record written next to each submission (the photo is shared with every player for the vote).</summary>
     public class SubmissionResult
     {
         public string theme;
@@ -94,13 +95,28 @@ namespace DressmakerVersus
                 timeLimitSeconds = spec.timeLimitSeconds,
                 startTime = Time.realtimeSinceStartup,
             };
-            gm.SetScene(GameManager.Scene.Sketchbook);
+
+            // "In the style of" a character: they walk up to the desk and hand over the brief first.
+            var round = Current;
+            var character = BriefDelivery.FindCharacter(spec.characterStyle);
+            round.briefing = character != null;
+            if (!round.briefing || !BriefDelivery.Present(round, character, BriefDelivery.Line(quest, spec), () => BeginDesigning(round)))
+                BeginDesigning(round);
 
             Plugin.Log.LogInfo($"Round started: theme={Current.themeName}, cap={spec.costCap}, " +
                                $"time={spec.timeLimitSeconds}s, objectives={quest.additionalRequirements.Count}");
-            Notify.Show($"Round started: {Current.themeName}. Budget {spec.costCap}" +
-                        (spec.timeLimitSeconds > 0 ? $", {spec.timeLimitSeconds / 60f:0.#} min" : ""), 5f);
+            Notify.Show($"Happy sewing! You have {spec.costCap} gold" +
+                        (spec.timeLimitSeconds > 0 ? $" and {spec.timeLimitSeconds / 60f:0.#} min." : "."), 5f);
             return true;
+        }
+
+        /// <summary>Commission in hand: start the clock and open the sketchbook.</summary>
+        private static void BeginDesigning(RoundState round)
+        {
+            if (Current != round) return;
+            round.briefing = false;
+            round.startTime = Time.realtimeSinceStartup;
+            GM.SetScene(GameManager.Scene.Sketchbook);
         }
 
         private static void ReportBriefError(Exception e)

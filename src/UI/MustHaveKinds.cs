@@ -1,10 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace DressmakerVersus
 {
-    /// <summary>One thing the judge can ask for, the way the game's own requirements allow it.</summary>
+    /// <summary>One thing the setter can ask for, the way the game's own requirements allow it.</summary>
     internal sealed class MustHaveKind
     {
         public string Label;

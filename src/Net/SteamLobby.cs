@@ -14,7 +14,7 @@ namespace DressmakerVersus.Net
         public int costCap = 400;
         public int timeLimitMinutes = 15;   // 0 = no timer
         public bool objectiveBonus = true;  // +1 point to each designer who meets every objective
-        public float difficulty = 0.5f;     // used when the judge randomizes objectives
+        public float difficulty = 0.5f;     // used when the setter shuffles the brief
 
         public LobbySettings Clone() => (LobbySettings)MemberwiseClone();
     }
