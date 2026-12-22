@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using DressmakerVersus.Net;
 using TMPro;
 using UnityEngine;
@@ -12,7 +12,7 @@ namespace DressmakerVersus
     /// </summary>
     internal static class LobbyWindow
     {
-        private enum View { None, NoSteam, NoLobby, Lobby }
+        private enum View { None, NoSteam, Home, Friends, Lobby }
 
         public static bool IsOpen { get; private set; }
 
@@ -21,7 +21,10 @@ namespace DressmakerVersus
         private static bool _wantOpen;
         private static RectTransform _panel, _body;
         private static View _view;
-        private static bool _membersDirty;
+        private static bool _membersDirty, _browsing;
+        private static float _nextFriendScan;
+        private static string _friendsKey;
+        private static RectTransform _friendList;
 
         // Lobby view widgets
         private static TMP_Text _playersTitle, _settingsTitle, _status, _noLobbyStatus;
@@ -39,6 +42,7 @@ namespace DressmakerVersus
         public static void Close()
         {
             _wantOpen = false;
+            _browsing = false;
             if (!IsOpen) return;
             IsOpen = false;
             SteamLobby.MembersChanged -= OnMembersChanged;
@@ -59,10 +63,16 @@ namespace DressmakerVersus
 
             if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
 
-            var view = !SteamLobby.Ready ? View.NoSteam : SteamLobby.InLobby ? View.Lobby : View.NoLobby;
+            var view = !SteamLobby.Ready ? View.NoSteam
+                : SteamLobby.InLobby ? View.Lobby
+                : _browsing ? View.Friends : View.Home;
             if (view != _view) Show(view);
             if (_view == View.Lobby) RefreshLobby();
-            else if (_view == View.NoLobby) _noLobbyStatus.text = SteamLobby.Status;
+            else if (_view == View.Home || _view == View.Friends)
+            {
+                _noLobbyStatus.text = SteamLobby.Status;
+                if (_view == View.Friends && Time.unscaledTime >= _nextFriendScan) RefreshFriends();
+            }
         }
 
         private static void Build()
@@ -96,7 +106,8 @@ namespace DressmakerVersus
             switch (view)
             {
                 case View.NoSteam: BuildMessage("Steam isn't running, so multiplayer is unavailable."); break;
-                case View.NoLobby: BuildNoLobby(); break;
+                case View.Home: BuildHome(); break;
+                case View.Friends: BuildFriends(); break;
                 case View.Lobby: BuildLobby(); break;
             }
         }
@@ -108,7 +119,7 @@ namespace DressmakerVersus
             Theme.Button(Theme.Row(_body), "Back", Close);
         }
 
-        private static void BuildNoLobby()
+private static void BuildHome()
         {
             Theme.Text(_body, "Dress-Off", 46, align: TextAlignmentOptions.Center);
             Theme.Text(_body,
@@ -116,12 +127,75 @@ namespace DressmakerVersus
                 "Everyone else designs a dress to match. The judge ranks the dresses without knowing who made them, " +
                 "and everyone gets a turn as judge.", 30, align: TextAlignmentOptions.Center);
             Theme.Spacer(_body, 0, 1);
-            Theme.Button(Theme.Row(_body), "Create lobby", SteamLobby.Create, 420, 76, 38);
+            var choices = Theme.Row(_body, 40);
+            Theme.Button(choices, "Make a lobby", SteamLobby.Create, 420, 84, 38);
+            Theme.Button(choices, "Join a friend", () => _browsing = true, 420, 84, 38);
             _noLobbyStatus = Theme.Text(_body, "", 28, align: TextAlignmentOptions.Center);
-            Theme.Text(_body, "To join a friend, accept their invite in Steam, or right-click them in your friends list and choose Join Game.",
-                24, body: true, align: TextAlignmentOptions.Center).color = Theme.ButtonInk;
             Theme.Spacer(_body, 0, 1);
             Theme.Button(Theme.Row(_body), "Back", Close, 240, 60, 28);
+        }
+
+        private static void BuildFriends()
+        {
+            Theme.Text(_body, "Friends in a lobby", 40, align: TextAlignmentOptions.Center);
+            _friendList = Theme.Group(_body, 8);
+            Theme.Size(_friendList, -1, -1, 1, 1);
+            _noLobbyStatus = Theme.Text(_body, "", 28, align: TextAlignmentOptions.Center);
+            var foot = Theme.Row(_body, 30);
+            Theme.Button(foot, "Back", () => _browsing = false, 240, 60, 28);
+            Theme.Button(foot, "Refresh", () => { _friendsKey = null; _nextFriendScan = 0; }, 240, 60, 28);
+            _friendsKey = null;
+            _nextFriendScan = 0;
+        }
+
+        /// <summary>Rescans every couple of seconds; rebuilds rows only when something visible changed.</summary>
+        private static void RefreshFriends()
+        {
+            _nextFriendScan = Time.unscaledTime + 2f;
+            var friends = FriendLobbies.Find();
+            var key = new System.Text.StringBuilder();
+            foreach (var f in friends)
+                key.Append(f.friend.m_SteamID).Append(f.version).Append(FriendLobbies.Avatar(f.friend) != null).Append(';');
+            if (key.ToString() == _friendsKey) return;
+            _friendsKey = key.ToString();
+
+            foreach (Transform c in _friendList) Object.Destroy(c.gameObject);
+            if (friends.Count == 0)
+            {
+                Theme.Text(_friendList, "None of your friends are in a Dress-Off lobby right now. " +
+                    "Ask one to make a lobby, or make your own and invite them.", 30, align: TextAlignmentOptions.Center);
+                Theme.Spacer(_friendList, 0, 1);
+                return;
+            }
+            foreach (var f in friends)
+            {
+                var row = Theme.Row(_friendList, 20, TextAnchor.MiddleLeft);
+                Theme.Size(row, -1, 76);
+
+                var pic = new GameObject("Avatar", typeof(RectTransform)).AddComponent<RawImage>();
+                pic.transform.SetParent(row, false);
+                pic.texture = FriendLobbies.Avatar(f.friend);
+                if (pic.texture == null) pic.color = new Color(0, 0, 0, 0.15f);
+                pic.raycastTarget = false;
+                Theme.Size(pic, 64, 64);
+
+                var name = Theme.Text(row, f.name, 34);
+                name.textWrappingMode = TextWrappingModes.NoWrap;
+                name.overflowMode = TextOverflowModes.Ellipsis;
+                Theme.Size(name, -1, 64, 1);
+
+                bool mismatch = !string.IsNullOrEmpty(f.version) && f.version != Plugin.Version;
+                if (mismatch)
+                {
+                    var note = Theme.Text(row, $"Host has v{f.version}, you have v{Plugin.Version}", 24, align: TextAlignmentOptions.Right);
+                    note.color = Theme.Accent;
+                    Theme.Size(note, 380, 64);
+                }
+                var lobby = f.lobby;
+                var join = Theme.Button(row, "Join", () => SteamLobby.Join(lobby), 180, 60, 30);
+                Theme.SetEnabled(join, !mismatch);
+            }
+            Theme.Spacer(_friendList, 0, 1);
         }
 
         private static void BuildLobby()

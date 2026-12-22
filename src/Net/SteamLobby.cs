@@ -114,6 +114,13 @@ namespace DressmakerVersus.Net
             else Notify.Show("Lobby invite received: go back to the title screen to join.", 6f);
         }
 
+        /// <summary>Join a friend's lobby picked from the title-screen list.</summary>
+        public static void Join(CSteamID lobby)
+        {
+            _pendingJoin = lobby;
+            JoinPending();
+        }
+
         /// <summary>Called on reaching the title screen.</summary>
         public static void JoinPending()
         {
