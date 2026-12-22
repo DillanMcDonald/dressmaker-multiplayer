@@ -366,23 +366,20 @@ namespace DressmakerVersus
             return b;
         }
 
+        private static readonly Dictionary<Button, ColorBlock> NormalTints = new Dictionary<Button, ColorBlock>();
+
         public static void SetLabel(Button b, string label) => b.GetComponentInChildren<TMP_Text>(true).text = label;
 
-        /// <summary>Shows a button as switched on (the usual cream, ringed in the label's brown) or back to normal.</summary>
+        /// <summary>
+        /// Shows a button as switched on or back to normal. On, it keeps the game's own brown ornamented outline
+        /// (the "border" its colour states show on hover and selection) instead of only while the pointer is on it.
+        /// </summary>
         public static void SetPressed(Button b, bool on)
         {
-            // A smooth ring just outside the button (an Outline effect would double its corner ornaments).
-            var ring = b.transform.Find("PressedRing");
-            if (ring == null && on)
-            {
-                var rt = (RectTransform)RoundedImage(b.transform, "PressedRing", ring: true, 40).transform;
-                rt.offsetMin = new Vector2(-5, -5);
-                rt.offsetMax = new Vector2(5, 5);
-                rt.GetComponent<Image>().color = ButtonInk;
-                IgnoreLayout(rt);
-                ring = rt;
-            }
-            if (ring != null) ring.gameObject.SetActive(on);
+            if (!NormalTints.TryGetValue(b, out var normal)) NormalTints[b] = normal = b.colors;
+            var tint = normal;
+            if (on) tint.normalColor = tint.selectedColor = normal.highlightedColor;
+            b.colors = tint;
             var t = b.GetComponentInChildren<TMP_Text>(true);
             t.color = on ? Ink : ButtonInk;
             t.richText = true;

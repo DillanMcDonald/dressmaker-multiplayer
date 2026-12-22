@@ -133,7 +133,7 @@ namespace DressmakerVersus
             Theme.Text(_body, "Dress-Off", 48, align: TextAlignmentOptions.Center);
             Theme.Text(_body,
                 "Gather your friends around the cutting table! Each round, one of you sets the brief: the occasion, " +
-                "whose style to follow and what the dress must have. Then everyone sews to it, setter included. " +
+                "who it's for and what the dress must have. Then everyone sews to it, setter included. " +
                 "When the last dress is in, you all rank them without knowing whose is whose, " +
                 "and everyone gets a turn setting the brief.", 30, align: TextAlignmentOptions.Center);
             Theme.Spacer(_body, 0, 1);
