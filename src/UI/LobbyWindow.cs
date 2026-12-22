@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using DressmakerVersus.Net;
 using UnityEngine;
 using UnityEngine.UI;
@@ -10,7 +9,6 @@ namespace DressmakerVersus
     internal static class LobbyWindow
     {
         public static bool IsOpen { get; private set; }
-        public static int MinPlayers = 3;
 
         private static readonly List<GraphicRaycaster> Blocked = new List<GraphicRaycaster>();
         private static Vector2 _scroll;
@@ -38,8 +36,6 @@ namespace DressmakerVersus
         public static void Draw()
         {
             if (!IsOpen) return;
-            Gui.Begin();
-            GUI.Box(new Rect(0, 0, Screen.width, Screen.height), GUIContent.none, GUIStyle.none);
             GUILayout.BeginArea(Gui.Centered(640, 760), Gui.Window);
             GUILayout.Label("Multiplayer: Dress-Off", Gui.Title);
             GUILayout.Space(8);
@@ -77,11 +73,10 @@ namespace DressmakerVersus
         private static void DrawLobby()
         {
             bool host = SteamLobby.IsHost;
-            var members = SteamLobby.Members();
-            var owner = Steamworks.SteamMatchmaking.GetLobbyOwner(SteamLobby.Lobby);
+            var members = SteamLobby.Members;
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label($"Players ({members.Count}/8)", Gui.Label);
+            GUILayout.Label($"Players ({members.Count}/{SteamLobby.MaxMembers})", Gui.Label);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("Invite friends", Gui.Button)) SteamLobby.Invite();
             GUILayout.EndHorizontal();
@@ -90,10 +85,9 @@ namespace DressmakerVersus
             foreach (var m in members)
             {
                 GUILayout.BeginHorizontal(Gui.Row);
-                string name = SteamLobby.Name(m) + (m == SteamLobby.Me ? " (you)" : "");
-                GUILayout.Label((m == owner ? "[Host]  " : "") + name, Gui.Label);
+                GUILayout.Label((m.id == SteamLobby.Owner ? "[Host]  " : "") + m.name + (m.id == SteamLobby.Me ? " (you)" : ""), Gui.Label);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(SteamLobby.GetMemberFlag(m, SteamLobby.MemberReady) ? "Ready" : "Not ready", Gui.Label, GUILayout.Width(110));
+                GUILayout.Label(m.ready ? "Ready" : "Not ready", Gui.Label, GUILayout.Width(110));
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndScrollView();
@@ -101,30 +95,26 @@ namespace DressmakerVersus
             GUILayout.Space(6);
             GUILayout.Label(host ? "Settings" : "Settings (host decides)", Gui.Label);
             var s = SteamLobby.Settings;
+            GUI.changed = false; // controls only report a change when a click alters a value
+            int d = Mathf.Clamp(Mathf.RoundToInt(s.difficulty * 2), 0, 2);
             var n = new LobbySettings
             {
-                costCap = Gui.Stepper("Cost cap (gold)", s.costCap, 50, 50, 5000, host),
-                timeLimitMinutes = Gui.Stepper("Time limit", s.timeLimitMinutes, 1, 0, 60, host,
-                    s.timeLimitMinutes == 0 ? "Off" : $"{s.timeLimitMinutes} min"),
+                costCap = Gui.CostStepper(s.costCap, host),
+                timeLimitMinutes = Gui.MinutesStepper(s.timeLimitMinutes, host),
                 objectiveBonus = Gui.Toggle("Bonus point: all objectives met", s.objectiveBonus, host),
                 judgeCanChange = Gui.Toggle("Judge can change cost/time", s.judgeCanChange, host),
-                difficulty = s.difficulty,
+                difficulty = Gui.Stepper("Random brief difficulty", d, 1, 0, 2, host, Difficulty[d]) / 2f,
             };
-            int d = Mathf.Clamp(Mathf.RoundToInt(s.difficulty * 2), 0, 2);
-            int nd = Gui.Stepper("Random brief difficulty", d, 1, 0, 2, host, Difficulty[d]);
-            n.difficulty = nd / 2f;
-            if (host && (n.costCap != s.costCap || n.timeLimitMinutes != s.timeLimitMinutes || n.objectiveBonus != s.objectiveBonus
-                         || n.judgeCanChange != s.judgeCanChange || !Mathf.Approximately(n.difficulty, s.difficulty)))
-                SteamLobby.PushSettings(n);
+            if (host && GUI.changed) SteamLobby.PushSettings(n);
 
             GUILayout.FlexibleSpace();
-            bool ready = SteamLobby.GetMemberFlag(SteamLobby.Me, SteamLobby.MemberReady);
+            bool ready = SteamLobby.Find(SteamLobby.Me)?.ready == true;
             if (GUILayout.Button(ready ? "Ready! (click to unready)" : "I'm ready", Gui.BigButton))
                 SteamLobby.SetMemberFlag(SteamLobby.MemberReady, !ready);
 
             if (host)
             {
-                string blocker = Match.LaunchBlocker(MinPlayers);
+                string blocker = Match.LaunchBlocker();
                 GUI.enabled = blocker == null;
                 if (GUILayout.Button("Launch", Gui.BigButton)) Match.HostLaunch();
                 GUI.enabled = true;

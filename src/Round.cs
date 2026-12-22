@@ -53,24 +53,20 @@ namespace DressmakerVersus
     internal static class Round
     {
         public static RoundState Current { get; private set; }
+        public static string SubmissionsDir => Path.Combine(Plugin.DataDir, "submissions");
 
-        public static bool IsRoundQuest(QuestRecord q) => Current != null && q != null && q.id == Current.questId;
+        /// <summary>Raised after a submission is written: (result, folder).</summary>
+        public static event Action<SubmissionResult, string> Submitted;
+
+        private static GameManager GM => SingletonBehaviour<GameManager>.Instance;
 
         public static void StartFromBriefFile()
         {
             BriefSpec spec;
             try { spec = BriefLoader.Load(); }
-            catch (Exception e)
-            {
-                Plugin.Log.LogError("Brief error: " + e);
-                Notify.Show("Brief error: " + e.Message, 6f);
-                return;
-            }
+            catch (Exception e) { ReportBriefError(e); return; }
             Start(spec);
         }
-
-        /// <summary>Raised after a submission is written: (result, folder).</summary>
-        public static event Action<SubmissionResult, string> Submitted;
 
         public static bool Start(BriefSpec spec)
         {
@@ -81,31 +77,23 @@ namespace DressmakerVersus
             }
 
             QuestState quest;
-            try
-            {
-                quest = BriefLoader.Build(spec);
-            }
-            catch (Exception e)
-            {
-                Plugin.Log.LogError("Brief error: " + e);
-                Notify.Show("Brief error: " + e.Message, 6f);
-                return false;
-            }
+            try { quest = BriefLoader.Build(spec); }
+            catch (Exception e) { ReportBriefError(e); return false; }
 
-            var gm = SingletonBehaviour<GameManager>.Instance;
+            var gm = GM;
             var pp = PlayerProgress.Current;
 
-            // Fresh wallet: no leftover commissions, fabric, accessories or cut pieces.
+            // Fresh wallet: no leftover commissions, fabric, accessories or cut pieces; gold = cost cap.
+            // Done before Current is set, because the round's patches block gold gains and new commissions.
             if (gm.activeDress != null) gm.ClearDress();
             pp.activeCommissions.Clear();
             pp.activeCommissionIndex = -1;
             pp.ownedFabricPieces.Clear();
             pp.ownedAccessories.Clear();
             pp.cutouts.Clear();
-            pp.gold = Mathf.Max(0, spec.costCap);
-            gm.AddGold(0); // refresh gold display
-
+            gm.AddGold(Mathf.Max(0, spec.costCap) - pp.gold);
             gm.BeginCommission(quest);
+
             Current = new RoundState
             {
                 questId = quest.id,
@@ -123,45 +111,48 @@ namespace DressmakerVersus
             return true;
         }
 
-        public static void Tick(MonoBehaviour host)
+        private static void ReportBriefError(Exception e)
         {
-            if (Current == null || Current.submitting || Current.timeLimitSeconds <= 0) return;
-            if (Current.Remaining <= 0f)
-                host.StartCoroutine(AutoSubmit());
+            Plugin.Log.LogError("Brief error: " + e);
+            Notify.Show("Brief error: " + e.Message, 6f);
         }
 
-        private static IEnumerator AutoSubmit()
+        public static void Tick()
         {
-            Current.submitting = true;
-            Notify.Show("Time's up! Submitting your dress...", 4f);
-            var gm = SingletonBehaviour<GameManager>.Instance;
-            if (gm.activeDress != null && gm.CurrentScene != GameManager.Scene.Photo)
-            {
-                gm.SetScene(GameManager.Scene.Photo);
-                yield return new WaitForSecondsRealtime(1.5f);
-            }
-            Submit(timedOut: true);
+            if (Current != null && Current.timeLimitSeconds > 0 && Current.Remaining <= 0f)
+                Submit(timedOut: true);
         }
 
-        /// <summary>Called from the "return dress to client" button (patched) or on timeout.</summary>
+        /// <summary>
+        /// The one way to submit: from the "return dress to client" button (patched) or on timeout.
+        /// Moves to the photo studio first if needed so a photo can be taken.
+        /// </summary>
         public static void Submit(bool timedOut)
         {
-            var round = Current;
-            if (round == null) return;
-            round.submitting = true;
+            if (Current == null || Current.submitting) return;
+            Current.submitting = true;
+            Plugin.Instance.StartCoroutine(SubmitRoutine(timedOut));
+        }
 
-            var gm = SingletonBehaviour<GameManager>.Instance;
+        private static IEnumerator SubmitRoutine(bool timedOut)
+        {
+            if (timedOut) Notify.Show("Time's up! Submitting your dress...", 4f);
+            if (GM.activeDress != null && GM.CurrentScene != GameManager.Scene.Photo)
+            {
+                GM.SetScene(GameManager.Scene.Photo);
+                yield return new WaitForSecondsRealtime(1.5f);
+            }
+            if (Current == null) yield break; // aborted meanwhile
+            WriteSubmission(timedOut);
+        }
+
+        private static void WriteSubmission(bool timedOut)
+        {
+            var round = Current;
             var pp = PlayerProgress.Current;
             var quest = pp.currentQuestState;
-            var dress = gm.activeDress;
-
+            var dress = GM.activeDress;
             int spent = round.costCap - pp.gold;
-            if (spent > round.costCap)
-            {
-                Notify.Show($"Over the cost cap ({spent} / {round.costCap}). Cannot submit.", 5f);
-                round.submitting = false;
-                return;
-            }
 
             var result = new SubmissionResult
             {
@@ -173,7 +164,7 @@ namespace DressmakerVersus
                 hasDress = dress != null && quest != null,
             };
 
-            string dir = Path.Combine(Plugin.DataDir, "submissions", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            string dir = Path.Combine(SubmissionsDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(dir);
 
             if (result.hasDress)
@@ -183,12 +174,14 @@ namespace DressmakerVersus
                 result.allObjectivesMet = Safe(() => dress.DoesDressSatisfyCommission(quest));
                 foreach (var req in quest.CompletionRequirements)
                 {
-                    var o = new ObjectiveScore { numeric = req.HasNumericScore };
-                    o.text = Safe(req.GetSketchbookDisplayString) ?? req.GetType().Name;
-                    o.current = Safe(() => req.GetCurrentScore(dress, quest));
-                    o.target = Safe(req.GetTargetScore);
-                    o.met = Safe(() => req.IsMet(dress, quest));
-                    result.objectives.Add(o);
+                    result.objectives.Add(new ObjectiveScore
+                    {
+                        numeric = req.HasNumericScore,
+                        text = Safe(req.GetSketchbookDisplayString) ?? req.GetType().Name,
+                        current = Safe(() => req.GetCurrentScore(dress, quest)),
+                        target = Safe(req.GetTargetScore),
+                        met = Safe(() => req.IsMet(dress, quest)),
+                    });
                 }
                 result.objectivesTotal = result.objectives.Count;
                 result.objectivesMet = result.objectives.Count(o => o.met);
@@ -207,19 +200,23 @@ namespace DressmakerVersus
             Notify.Show($"Submitted! {result.objectivesMet}/{result.objectivesTotal} objectives met, spent {spent}/{round.costCap}.", 6f);
         }
 
+        /// <summary>End the round while the workshop scene is still running.</summary>
         public static void Abort(string reason)
         {
             if (Current == null) return;
             Plugin.Log.LogInfo("Round aborted: " + reason);
-            Cleanup(PlayerProgress.HasSaveLoaded ? PlayerProgress.Current.currentQuestState : null);
+            Cleanup(PlayerProgress.Current.currentQuestState);
         }
+
+        /// <summary>Drop round state after the workshop scene is gone (back on the title screen).</summary>
+        public static void Forget() => Current = null;
 
         private static void Cleanup(QuestState quest)
         {
             Current = null;
             if (SingletonBehaviour<PhotoScene>.HasInstance)
                 SingletonBehaviour<PhotoScene>.Instance.ClearDisplayDress();
-            var gm = SingletonBehaviour<GameManager>.Instance;
+            var gm = GM;
             if (gm.activeDress != null) gm.ClearDress();
 
             var pp = PlayerProgress.Current;
@@ -233,9 +230,7 @@ namespace DressmakerVersus
         {
             try
             {
-                if (!SingletonBehaviour<PhotoScene>.HasInstance) return false;
-                var gm = SingletonBehaviour<GameManager>.Instance;
-                if (gm.CurrentScene != GameManager.Scene.Photo) return false;
+                if (!SingletonBehaviour<PhotoScene>.HasInstance || GM.CurrentScene != GameManager.Scene.Photo) return false;
 
                 var capture = Traverse.Create(SingletonBehaviour<PhotoScene>.Instance).Field("_capture").GetValue<ScreenshotCapture>();
                 if (capture == null) return false;

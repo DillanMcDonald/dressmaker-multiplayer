@@ -1,23 +1,23 @@
+using System;
 using UnityEngine;
 
 namespace DressmakerVersus
 {
-    /// <summary>Shared IMGUI styling. Temporary look until the screens move to uGUI.</summary>
+    /// <summary>Shared IMGUI styling and controls. Temporary look until the screens move to uGUI.</summary>
     internal static class Gui
     {
-        public static GUIStyle Window, Title, Label, Small, Button, BigButton, Row;
-        private static Texture2D _bg, _row, _btn, _btnHover;
+        public static GUIStyle Window, Title, Label, Small, Button, BigButton, Row, Status;
 
-        public static void Init()
+        public const int CostStep = 50, CostMin = 50, CostMax = 5000, MinutesMax = 60;
+
+        private static void Init()
         {
             if (Window != null) return;
-            _bg = Solid(new Color(0.16f, 0.12f, 0.16f, 0.97f));
-            _row = Solid(new Color(1f, 1f, 1f, 0.06f));
-            _btn = Solid(new Color(0.85f, 0.45f, 0.55f, 1f));
-            _btnHover = Solid(new Color(0.95f, 0.55f, 0.65f, 1f));
+            var btn = Solid(new Color(0.85f, 0.45f, 0.55f, 1f));
+            var btnHover = Solid(new Color(0.95f, 0.55f, 0.65f, 1f));
 
             Window = new GUIStyle(GUI.skin.box) { padding = new RectOffset(24, 24, 20, 20) };
-            Window.normal.background = _bg;
+            Window.normal.background = Solid(new Color(0.16f, 0.12f, 0.16f, 0.97f));
             Title = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             Title.normal.textColor = new Color(1f, 0.85f, 0.9f);
             Label = new GUIStyle(GUI.skin.label) { fontSize = 18, wordWrap = true };
@@ -25,13 +25,14 @@ namespace DressmakerVersus
             Small = new GUIStyle(Label) { fontSize = 14 };
             Small.normal.textColor = new Color(1f, 1f, 1f, 0.65f);
             Row = new GUIStyle(GUI.skin.box) { padding = new RectOffset(10, 10, 6, 6), margin = new RectOffset(0, 0, 2, 2) };
-            Row.normal.background = _row;
+            Row.normal.background = Solid(new Color(1f, 1f, 1f, 0.06f));
             Button = new GUIStyle(GUI.skin.button) { fontSize = 17, padding = new RectOffset(12, 12, 6, 6) };
-            Button.normal.background = _btn;
-            Button.hover.background = _btnHover;
-            Button.active.background = _btnHover;
+            Button.normal.background = btn;
+            Button.hover.background = btnHover;
+            Button.active.background = btnHover;
             Button.normal.textColor = Button.hover.textColor = Button.active.textColor = Color.white;
             BigButton = new GUIStyle(Button) { fontSize = 22, fontStyle = FontStyle.Bold, padding = new RectOffset(16, 16, 10, 10) };
+            Status = new GUIStyle(GUI.skin.box) { fontSize = 18, alignment = TextAnchor.MiddleCenter, wordWrap = false };
         }
 
         /// <summary>UI scale: layouts are authored for ~900px tall and scaled to the real screen.</summary>
@@ -39,7 +40,7 @@ namespace DressmakerVersus
         public static float VW => Screen.width / Scale;
         public static float VH => Screen.height / Scale;
 
-        /// <summary>Call at the start of every OnGUI drawing pass.</summary>
+        /// <summary>Call once at the start of each OnGUI pass.</summary>
         public static void Begin()
         {
             Init();
@@ -70,6 +71,12 @@ namespace DressmakerVersus
             return value;
         }
 
+        public static int CostStepper(int value, bool editable) =>
+            Stepper("Cost cap (gold)", value, CostStep, CostMin, CostMax, editable);
+
+        public static int MinutesStepper(int value, bool editable) =>
+            Stepper("Time limit", value, 1, 0, MinutesMax, editable, value == 0 ? "Off" : $"{value} min");
+
         public static bool Toggle(string label, bool value, bool editable)
         {
             GUILayout.BeginHorizontal(Row);
@@ -81,9 +88,24 @@ namespace DressmakerVersus
             return value;
         }
 
+        /// <summary>"label  [&lt;] shown [&gt;]" picker over 0..count-1, or -1..count-1 when allowNone.</summary>
+        public static int Cycle(string label, int index, int count, Func<int, string> shown, bool allowNone = false, float labelWidth = 120)
+        {
+            int lo = allowNone ? -1 : 0, span = count - lo;
+            GUILayout.BeginHorizontal(Row);
+            if (label != null) GUILayout.Label(label, Label, GUILayout.Width(labelWidth));
+            if (GUILayout.Button("<", Button, GUILayout.Width(36))) index = (index - lo - 1 + span) % span + lo;
+            GUILayout.Label(shown(index), Label, GUILayout.Width(label != null ? 400 : 130));
+            if (GUILayout.Button(">", Button, GUILayout.Width(36))) index = (index - lo + 1) % span + lo;
+            return index; // caller ends the row (so extra controls can share it)
+        }
+
+        public static void EndRow() => GUILayout.EndHorizontal();
+
         private static Texture2D Solid(Color c)
         {
-            var t = new Texture2D(1, 1);
+            // HideAndDontSave: otherwise the game's Resources.UnloadUnusedAssets on scene load destroys these.
+            var t = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
             t.SetPixel(0, 0, c);
             t.Apply();
             return t;

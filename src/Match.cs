@@ -1,9 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using DressmakerVersus.Net;
+using Framework;
 using Newtonsoft.Json.Linq;
 using Steamworks;
-using UnityEngine;
 
 namespace DressmakerVersus
 {
@@ -19,9 +19,9 @@ namespace DressmakerVersus
     }
 
     /// <summary>
-    /// Match flow. The lobby host decides (judge order, when a round begins); everyone else follows
-    /// lobby chat messages. Judging/ranking and the final screen arrive in the next milestone;
-    /// for now the host can advance to the next judge once every dress is in.
+    /// Match flow. The lobby host decides (judge order, when a round begins); everyone follows lobby chat
+    /// messages, including the sender, which handles its own messages immediately. Judging/ranking and the
+    /// final screen arrive in the next milestone; for now the host advances once every dress is in.
     /// </summary>
     internal static class Match
     {
@@ -35,55 +35,52 @@ namespace DressmakerVersus
         public static int DesignerCount => JudgeOrder.Count - 1;
 
         private static BriefSpec _pendingBrief;
-        private static bool _hooked;
-        private static int _announced = -1;
+        private static string _judgeName = "";
 
         public static void Hook()
         {
-            if (_hooked) return;
-            _hooked = true;
             SteamLobby.MessageReceived += OnMessage;
+            SteamLobby.MembersChanged += OnMembersChanged;
             Round.Submitted += OnLocalSubmitted;
+        }
+
+        private static void ResetState()
+        {
+            RoundIndex = -1;
+            JudgeOrder.Clear();
+            Submissions.Clear();
+            _pendingBrief = null;
+            _judgeName = "";
         }
 
         // ---------- host ----------
 
-        public static string LaunchBlocker(int minPlayers)
+        public static string LaunchBlocker()
         {
-            var members = SteamLobby.Members();
-            if (members.Count < minPlayers) return $"Need at least {minPlayers} players ({members.Count} in lobby)";
-            var notReady = members.Where(m => !SteamLobby.GetMemberFlag(m, SteamLobby.MemberReady)).ToList();
-            if (notReady.Count > 0) return "Waiting for: " + string.Join(", ", notReady.Select(SteamLobby.Name));
-            return null;
+            var members = SteamLobby.Members;
+            if (members.Count < Plugin.MinPlayers) return $"Need at least {Plugin.MinPlayers} players ({members.Count} in lobby)";
+            var notReady = members.Where(m => !m.ready).Select(m => m.name).ToList();
+            return notReady.Count > 0 ? "Waiting for: " + string.Join(", ", notReady) : null;
         }
 
         public static void HostLaunch()
         {
-            var order = SteamLobby.Members().OrderBy(_ => Random.value).Select(m => m.m_SteamID.ToString()).ToList();
+            var order = SteamLobby.Members.Select(m => m.id.m_SteamID.ToString()).ToList().Shuffled();
             SteamMatchmaking.SetLobbyJoinable(SteamLobby.Lobby, false);
             SteamLobby.Send("match_start", new JObject { ["judgeOrder"] = new JArray(order) });
         }
 
-        /// <summary>Called every frame on the host while a match runs.</summary>
-        public static void HostTick()
+        /// <summary>Host starts round 1 once every player has loaded into the versus workshop.</summary>
+        private static void OnMembersChanged()
         {
-            if (!SteamLobby.IsHost) return;
-            if (Phase == MatchPhase.Loading)
-            {
-                bool allIn = JudgeOrder.All(m => SteamLobby.GetMemberFlag(m, SteamLobby.MemberInGame));
-                if (allIn && _announced != RoundIndex + 1)
-                {
-                    _announced = RoundIndex + 1;
-                    SteamLobby.Send("round", new JObject { ["index"] = _announced });
-                }
-            }
+            if (!SteamLobby.IsHost || Phase != MatchPhase.Loading) return;
+            if (JudgeOrder.All(id => SteamLobby.Find(id)?.inGame == true))
+                SteamLobby.Send("round", new JObject { ["index"] = 0 });
         }
 
         public static void HostNextRound()
         {
             if (!SteamLobby.IsHost || Phase != MatchPhase.AllSubmitted) return;
-            if (_announced != RoundIndex) return; // already advancing
-            _announced = RoundIndex + 1;
             if (RoundIndex + 1 >= JudgeOrder.Count) SteamLobby.Send("match_over");
             else SteamLobby.Send("round", new JObject { ["index"] = RoundIndex + 1 });
         }
@@ -98,67 +95,60 @@ namespace DressmakerVersus
 
         // ---------- everyone ----------
 
-        /// <summary>Called every frame once the versus profile is loaded and prepared.</summary>
+        /// <summary>Called once when the versus workshop has loaded.</summary>
+        public static void OnInGame()
+        {
+            if (Active) SteamLobby.SetMemberFlag(SteamLobby.MemberInGame, true);
+        }
+
+        /// <summary>Called every frame in the versus workshop: start a received brief once the game is ready.</summary>
         public static void InGameTick()
         {
-            if (!Active) return;
-            if (!SteamLobby.GetMemberFlag(SteamLobby.Me, SteamLobby.MemberInGame))
-                SteamLobby.SetMemberFlag(SteamLobby.MemberInGame, true);
-
-            if (_pendingBrief != null && Round.Current == null)
-            {
-                var spec = _pendingBrief;
-                _pendingBrief = null;
-                Round.Start(spec);
-            }
+            if (_pendingBrief == null || Round.Current != null) return;
+            var spec = _pendingBrief;
+            _pendingBrief = null;
+            Round.Start(spec);
         }
 
         public static void Leave()
         {
             Phase = MatchPhase.None;
-            RoundIndex = -1;
-            _announced = -1;
-            JudgeOrder.Clear();
-            Submissions.Clear();
-            _pendingBrief = null;
+            ResetState();
             JudgeBriefWindow.Close();
             SteamLobby.SetMemberFlag(SteamLobby.MemberInGame, false);
         }
 
         private static void OnMessage(CSteamID sender, string type, JObject p)
         {
-            bool fromHost = sender == SteamMatchmaking.GetLobbyOwner(SteamLobby.Lobby);
+            bool fromHost = sender == SteamLobby.Owner;
             switch (type)
             {
                 case "match_start" when fromHost:
+                    ResetState();
                     JudgeOrder = p["judgeOrder"].Select(t => new CSteamID(ulong.Parse((string)t))).ToList();
-                    RoundIndex = -1;
-                    _announced = -1;
-                    Submissions.Clear();
                     Phase = MatchPhase.Loading;
                     LobbyWindow.Close();
                     Plugin.Log.LogInfo("Match starting. Judge order: " + string.Join(", ", JudgeOrder.Select(SteamLobby.Name)));
                     VersusProfile.Enter();
                     break;
 
-                case "round" when fromHost:
+                case "round" when fromHost && (int)p["index"] > RoundIndex:
                     RoundIndex = (int)p["index"];
                     Submissions.Clear();
                     _pendingBrief = null;
+                    _judgeName = SteamLobby.Name(Judge);
                     Phase = MatchPhase.Briefing;
                     Notify.Show(IAmJudge
                         ? $"Round {RoundIndex + 1}: you are the judge! Write the brief."
-                        : $"Round {RoundIndex + 1}: {SteamLobby.Name(Judge)} is judging and writing the brief...", 5f);
+                        : $"Round {RoundIndex + 1}: {_judgeName} is judging and writing the brief...", 5f);
                     if (IAmJudge) JudgeBriefWindow.Open();
                     break;
 
-                case "brief" when sender == Judge && (int)p["index"] == RoundIndex:
+                case "brief" when sender == Judge && Phase == MatchPhase.Briefing && (int)p["index"] == RoundIndex:
                     Phase = MatchPhase.Designing;
                     JudgeBriefWindow.Close();
-                    if (!IAmJudge)
-                        _pendingBrief = p["spec"].ToObject<BriefSpec>();
-                    else
-                        Notify.Show("Brief sent. Designers are working...", 4f);
+                    if (IAmJudge) Notify.Show("Brief sent. Designers are working...", 4f);
+                    else _pendingBrief = p["spec"].ToObject<BriefSpec>();
                     break;
 
                 case "submitted":
@@ -181,7 +171,7 @@ namespace DressmakerVersus
 
         private static void OnLocalSubmitted(SubmissionResult r, string dir)
         {
-            if (!Active || Phase != MatchPhase.Designing) return;
+            if (Phase != MatchPhase.Designing) return;
             SteamLobby.Send("submitted", new SubmitNotice
             {
                 round = RoundIndex,
@@ -194,18 +184,16 @@ namespace DressmakerVersus
 
         public static string StatusLine()
         {
-            if (!Active) return null;
-            string round = RoundIndex >= 0 ? $"Round {RoundIndex + 1}/{JudgeOrder.Count}" : "Starting";
-            string judge = Judge != CSteamID.Nil ? $"Judge: {(IAmJudge ? "YOU" : SteamLobby.Name(Judge))}" : "";
+            string round = $"Round {RoundIndex + 1}/{JudgeOrder.Count}";
+            string judge = "Judge: " + (IAmJudge ? "YOU" : _judgeName);
             switch (Phase)
             {
                 case MatchPhase.Loading: return "Loading players...";
                 case MatchPhase.Briefing: return $"{round}  |  {judge}  |  Writing brief";
                 case MatchPhase.Designing: return $"{round}  |  {judge}  |  Submitted {Submissions.Count}/{DesignerCount}";
                 case MatchPhase.AllSubmitted:
-                    return $"{round}  |  All dresses in  |  Judging screen: next update" +
-                           (SteamLobby.IsHost ? "  |  F6: next round" : "");
-                case MatchPhase.Over: return "Match over! Final screen: next update  |  F9: back to title";
+                    return $"{round}  |  All dresses in  |  Judging screen: next update" + (SteamLobby.IsHost ? "  |  F6: next round" : "");
+                case MatchPhase.Over: return "Match over! Final screen: next update";
                 default: return null;
             }
         }

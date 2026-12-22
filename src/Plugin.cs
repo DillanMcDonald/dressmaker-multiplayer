@@ -14,10 +14,14 @@ namespace DressmakerVersus
     {
         public const string Guid = "dressmaker.versus";
         public const string Name = "Dressmaker Versus";
-        public const string Version = "0.2.0";
+        public const string Version = "0.2.1";
 
+        internal static Plugin Instance;
         internal static ManualLogSource Log;
         internal static string DataDir;
+        /// <summary>Name of the active scene, cached on scene load (Scene.name allocates).</summary>
+        internal static string Scene { get; private set; } = "";
+        internal static int MinPlayers => Mathf.Max(1, Instance._minPlayers.Value);
 
         private ConfigEntry<KeyCode> _keyToggleVersus;
         private ConfigEntry<KeyCode> _keyStartRound;
@@ -25,10 +29,10 @@ namespace DressmakerVersus
         private ConfigEntry<KeyCode> _keyNextRound;
         private ConfigEntry<KeyCode> _keyLobby;
         private ConfigEntry<int> _minPlayers;
-        private bool _joinHintShown;
 
         private void Awake()
         {
+            Instance = this;
             Log = Logger;
             DataDir = Path.Combine(Paths.BepInExRootPath, "DressmakerVersus");
             Directory.CreateDirectory(DataDir);
@@ -48,88 +52,54 @@ namespace DressmakerVersus
 
             BriefLoader.EnsureExampleBrief();
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
-            TitleButton.Install(this);
             Match.Hook();
+            Scene = SceneManager.GetActiveScene().name;
+            SceneManager.sceneLoaded += OnSceneLoaded;
             Log.LogInfo($"{Name} {Version} loaded. Data folder: {DataDir}");
+        }
+
+        private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, LoadSceneMode mode)
+        {
+            if (mode != LoadSceneMode.Single) return;
+            Scene = scene.name;
+            if (Scene != SceneNames.TitleScreen) return;
+
+            // Every route to the title ends versus mode (F9, pause menu quit, failed load).
+            VersusProfile.OnTitleScreen();
+            StartCoroutine(TitleButton.Add());
+            SteamLobby.EnsureHooked();
+            SteamLobby.JoinPending();
         }
 
         private void Update()
         {
-            string scene = SceneManager.GetActiveScene().name;
             SteamLobby.EnsureHooked();
-            LobbyWindow.MinPlayers = Mathf.Max(1, _minPlayers.Value);
+            Overlay.Update();
 
-            HandleInvites(scene);
-
-            if (scene == "TitleScreen" && Input.GetKeyDown(_keyLobby.Value))
-                LobbyWindow.Open();
-
-            if (Input.GetKeyDown(_keyToggleVersus.Value))
+            if (Scene == SceneNames.TitleScreen)
             {
-                if (scene == "TitleScreen" && !LobbyWindow.IsOpen && !Match.Active)
-                    VersusProfile.Enter();
-                else if (VersusProfile.Active && scene == "PatternCutting")
-                {
-                    if (Match.Active)
-                    {
-                        Match.Leave();
-                        SteamLobby.Leave();
-                    }
-                    VersusProfile.Exit();
-                }
+                if (Input.GetKeyDown(_keyLobby.Value)) LobbyWindow.Open();
+                if (Input.GetKeyDown(_keyToggleVersus.Value) && !LobbyWindow.IsOpen && !Match.Active) VersusProfile.Enter();
+                return;
             }
 
-            if (Match.Active) Match.HostTick();
-
-            if (!VersusProfile.Active || scene != "PatternCutting" || !PlayerProgress.HasSaveLoaded)
-                return;
-
+            if (!VersusProfile.InGame) return;
             VersusProfile.EnsurePrepared();
             Match.InGameTick();
+            Round.Tick();
 
-            if (!Match.Active && Input.GetKeyDown(_keyStartRound.Value))
-                Round.StartFromBriefFile();
-
-            if (Input.GetKeyDown(_keyViewLatest.Value))
-                StartCoroutine(SubmissionViewer.ViewLatest());
-
-            if (Match.Active && Input.GetKeyDown(_keyNextRound.Value))
-                Match.HostNextRound();
-
-            Round.Tick(this);
-        }
-
-        /// <summary>Steam invites / "Join Game": join from the title screen; elsewhere ask the player to go back to title.</summary>
-        private void HandleInvites(string scene)
-        {
-            if (SteamLobby.PendingJoin == Steamworks.CSteamID.Nil) return;
-            if (Match.Active)
-            {
-                SteamLobby.PendingJoin = Steamworks.CSteamID.Nil;
-                return;
-            }
-            if (scene == "TitleScreen")
-            {
-                var id = SteamLobby.PendingJoin;
-                SteamLobby.PendingJoin = Steamworks.CSteamID.Nil;
-                _joinHintShown = false;
-                if (SteamLobby.InLobby) SteamLobby.Leave();
-                LobbyWindow.Open();
-                SteamLobby.Join(id);
-            }
-            else if (!_joinHintShown)
-            {
-                _joinHintShown = true;
-                Notify.Show("Lobby invite received: go back to the title screen to join.", 6f);
-            }
+            if (Input.GetKeyDown(_keyToggleVersus.Value)) VersusProfile.Exit();
+            if (!Match.Active && Input.GetKeyDown(_keyStartRound.Value)) Round.StartFromBriefFile();
+            if (Input.GetKeyDown(_keyViewLatest.Value)) StartCoroutine(SubmissionViewer.ViewLatest());
+            if (Match.Active && Input.GetKeyDown(_keyNextRound.Value)) Match.HostNextRound();
         }
 
         private void OnGUI()
         {
-            string scene = SceneManager.GetActiveScene().name;
-            Overlay.Draw(scene);
-            if (scene == "TitleScreen") LobbyWindow.Draw();
-            if (scene == "PatternCutting") JudgeBriefWindow.Draw();
+            Gui.Begin();
+            Overlay.Draw();
+            if (Scene == SceneNames.TitleScreen) LobbyWindow.Draw();
+            else if (Scene == SceneNames.PatternCutting) JudgeBriefWindow.Draw();
         }
     }
 }

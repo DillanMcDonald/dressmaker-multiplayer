@@ -2,7 +2,6 @@ using System.Collections;
 using System.Linq;
 using TMPro;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace DressmakerVersus
@@ -10,18 +9,7 @@ namespace DressmakerVersus
     /// <summary>Adds a "Multiplayer" button to the title menu by cloning the game's own Play button.</summary>
     internal static class TitleButton
     {
-        private static MonoBehaviour _host;
-
-        public static void Install(MonoBehaviour host)
-        {
-            _host = host;
-            SceneManager.sceneLoaded += (scene, _) =>
-            {
-                if (scene.name == "TitleScreen") _host.StartCoroutine(AddButton());
-            };
-        }
-
-        private static IEnumerator AddButton()
+        public static IEnumerator Add()
         {
             yield return null;
             yield return null;
@@ -68,11 +56,9 @@ namespace DressmakerVersus
             if (parent.GetComponent<LayoutGroup>() != null) return;
 
             var playRt = (RectTransform)play.transform;
-            var others = parent.GetComponentsInChildren<Button>(false)
+            var below = parent.GetComponentsInChildren<Button>(false)
                 .Select(b => (RectTransform)b.transform)
-                .Where(t => t.parent == parent && t != playRt && t != rt)
-                .ToList();
-            var below = others.Where(t => t.anchoredPosition.y < playRt.anchoredPosition.y)
+                .Where(t => t.parent == parent && t != playRt && t != rt && t.anchoredPosition.y < playRt.anchoredPosition.y)
                 .OrderByDescending(t => t.anchoredPosition.y).ToList();
 
             float step = below.Count > 0

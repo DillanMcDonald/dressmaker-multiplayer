@@ -41,6 +41,22 @@ namespace DressmakerVersus
     {
         public static string BriefPath => Path.Combine(Plugin.DataDir, "brief.json");
 
+        /// <summary>Themes a brief can use (the game's non-deprecated mail-order premises).</summary>
+        public static List<QuestBrief> Themes => QuestBrief.AllQuestBriefs.Where(b => !b.deprecated).ToList();
+
+        /// <summary>Story jobs whose completion requirements define a character's style (tag targets). Demo-build jobs excluded.</summary>
+        public static List<QuestDefinition> CharacterStyles => QuestDefinition.AllQuestDefinitions
+            .Where(q => q.questGiverCharacter != null
+                        && q.completionRequirements.OfType<TagScoreRequirement>().Any()
+                        && !q.name.EndsWith("Demo", StringComparison.Ordinal)
+                        && !q.name.StartsWith("example", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        /// <summary>"Elegant ≥ 75, Goth ≤ 25" for a job's style tag targets.</summary>
+        public static string StyleTargets(QuestDefinition q) => string.Join(", ",
+            q.completionRequirements.OfType<TagScoreRequirement>().Select(t =>
+                $"{t.tag?.name} {(t.comparisonType == ComparisonType.AtMost ? "≤" : "≥")} {t.targetScore}"));
+
         public static void EnsureExampleBrief()
         {
             if (File.Exists(BriefPath)) return;
@@ -82,7 +98,7 @@ namespace DressmakerVersus
             if (!string.IsNullOrEmpty(spec.theme))
                 quest.questBrief = FindByName(QuestBrief.AllQuestBriefs, spec.theme, b => b.PrettyNameUnlocalizedEnglishDefault);
             if (quest.questBrief == null)
-                quest.questBrief = QuestBrief.AllQuestBriefs.Where(b => !b.deprecated).ToArray().ChooseRandom();
+                quest.questBrief = Themes.ChooseRandom();
 
             var presets = QuestGenerationRules.Instance.measurementPresets;
             if (spec.measurementPreset >= 0 && spec.measurementPreset < presets.Count)

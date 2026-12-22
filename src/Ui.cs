@@ -18,43 +18,53 @@ namespace DressmakerVersus
         }
     }
 
-    /// <summary>Minimal IMGUI status bar. Replaced by proper uGUI screens in later milestones.</summary>
+    /// <summary>Status bar at the top of the screen. Text is rebuilt once per frame in Update; OnGUI only paints it.</summary>
     internal static class Overlay
     {
-        private static GUIStyle _style;
+        private static string _text;
+        private static readonly GUIContent Content = new GUIContent();
+        private static Vector2 _size;
+        private static bool _dirty;
 
-        public static void Draw(string scene)
+        public static void Update()
         {
-            Gui.Begin();
-            if (_style == null)
-                _style = new GUIStyle(GUI.skin.box) { fontSize = 18, alignment = TextAnchor.MiddleCenter, wordWrap = false };
+            string text = Build();
+            if (text == _text) return;
+            _text = text;
+            _dirty = true;
+        }
 
-            string text = null;
-            if (scene == "TitleScreen" && !VersusProfile.Active)
-                text = LobbyWindow.IsOpen ? null : "F9: solo versus sandbox";
-            else if (VersusProfile.Active && scene == "PatternCutting" && PlayerProgress.HasSaveLoaded)
+        private static string Build()
+        {
+            if (Plugin.Scene == SceneNames.TitleScreen)
+                return LobbyWindow.IsOpen || VersusProfile.Active ? null : "F9: solo versus sandbox";
+            if (!VersusProfile.InGame) return null;
+
+            var r = Round.Current;
+            if (r != null)
             {
-                var r = Round.Current;
-                string match = Match.StatusLine();
-                if (r != null)
-                {
-                    int gold = PlayerProgress.Current.gold;
-                    string timer = r.timeLimitSeconds > 0 ? $"  |  {TimeSpan.FromSeconds(Mathf.Ceil(r.Remaining)):m\\:ss}" : "";
-                    text = $"{(match != null ? "ROUND " + (Match.RoundIndex + 1) : "VERSUS")}  |  {r.themeName}  |  Gold left {gold} / {r.costCap}{timer}";
-                }
-                else if (match != null)
-                    text = match + "  |  F9: leave match";
-                else
-                    text = "VERSUS  |  F8: start round   F7: view last submission   F9: back to title";
+                string timer = r.timeLimitSeconds > 0 ? $"  |  {TimeSpan.FromSeconds(Mathf.Ceil(r.Remaining)):m\\:ss}" : "";
+                string tag = Match.Active ? "ROUND " + (Match.RoundIndex + 1) : "VERSUS";
+                return $"{tag}  |  {r.themeName}  |  Gold left {PlayerProgress.Current.gold} / {r.costCap}{timer}";
             }
-            if (text == null) return;
+            if (Match.Active) return Match.StatusLine() + "  |  F9: leave match";
+            return "VERSUS  |  F8: start round   F7: view last submission   F9: back to title";
+        }
 
-            var size = _style.CalcSize(new GUIContent(text));
-            GUI.Box(new Rect((Gui.VW - size.x - 24) / 2f, 6, size.x + 24, size.y + 10), text, _style);
+        public static void Draw()
+        {
+            if (_text == null || Event.current.type != EventType.Repaint) return;
+            if (_dirty)
+            {
+                Content.text = _text;
+                _size = Gui.Status.CalcSize(Content);
+                _dirty = false;
+            }
+            GUI.Box(new Rect((Gui.VW - _size.x - 24) / 2f, 6, _size.x + 24, _size.y + 10), Content, Gui.Status);
         }
     }
 
-    /// <summary>Writes the valid names for brief.json, so briefs can be written by hand until the brief UI exists.</summary>
+    /// <summary>Writes the valid names for brief.json, so briefs can be written by hand.</summary>
     internal static class Catalog
     {
         public static void Write()
@@ -69,18 +79,12 @@ namespace DressmakerVersus
             sb.AppendLine("== Body presets (measurementPreset index)\n0.." + (QuestGenerationRules.Instance.measurementPresets.Count - 1) + "\n");
 
             sb.AppendLine("== Themes (theme) = name : display name");
-            foreach (var b in QuestBrief.AllQuestBriefs.Where(b => !b.deprecated))
+            foreach (var b in BriefLoader.Themes)
                 sb.AppendLine($"{b.name} : {b.PrettyName}");
 
             sb.AppendLine("\n== Character styles (characterStyle) = job name : character : style targets");
-            foreach (var q in QuestDefinition.AllQuestDefinitions)
-            {
-                var tags = q.completionRequirements.OfType<TagScoreRequirement>().ToList();
-                if (tags.Count == 0 || q.questGiverCharacter == null) continue;
-                string targets = string.Join(", ", tags.Select(t =>
-                    $"{t.tag?.name} {(t.comparisonType == ComparisonType.AtMost ? "<=" : ">=")} {t.targetScore}"));
-                sb.AppendLine($"{q.name} : {q.questGiverCharacter.name} : {targets}");
-            }
+            foreach (var q in BriefLoader.CharacterStyles)
+                sb.AppendLine($"{q.name} : {q.questGiverCharacter.name} : {BriefLoader.StyleTargets(q)}");
 
             sb.AppendLine("\n== Garments (SpecificGarment)");
             foreach (var g in PlayerProgress.Current.unlockedPatterns)
@@ -100,7 +104,7 @@ namespace DressmakerVersus
                 Notify.Show("Finish the round before viewing submissions.");
                 yield break;
             }
-            var root = Path.Combine(Plugin.DataDir, "submissions");
+            var root = Round.SubmissionsDir;
             var latest = Directory.Exists(root)
                 ? Directory.GetDirectories(root).OrderByDescending(d => d).FirstOrDefault(d => File.Exists(Path.Combine(d, "dress.json")))
                 : null;
@@ -110,18 +114,9 @@ namespace DressmakerVersus
                 yield break;
             }
 
-            DressState state;
-            try
+            var state = FileSystem.LoadObjectFromJSONFile<DressState>(Path.Combine(latest, "dress.json"));
+            if (state == null)
             {
-                var json = new JSONObject(File.ReadAllText(Path.Combine(latest, "dress.json")));
-                var des = new JSONDeserializer();
-                des.BeginDeserialization();
-                state = des.Deserialize<DressState>(json);
-                des.EndDeserialization();
-            }
-            catch (Exception e)
-            {
-                Plugin.Log.LogError("Could not read dress: " + e);
                 Notify.Show("Could not read that dress file.");
                 yield break;
             }
