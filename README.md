@@ -26,7 +26,7 @@ Download `DressmakerMultiplayer-Setup-<version>.exe` from [Releases](../../relea
 
 Close the game first; the installer will ask you to. Every player needs the same plugin version.
 
-Manual install: install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (win x64) into the Dressmaker folder and copy `DressmakerMultiplayer.dll` to `BepInEx/plugins/DressmakerMultiplayer/`.
+Already use BepInEx for other mods? The installer sees it and leaves it alone. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Build
 
