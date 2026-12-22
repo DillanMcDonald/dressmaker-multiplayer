@@ -80,10 +80,14 @@ namespace DressmakerVersus
 
         private static void RandomizeValues()
         {
-            var r = BriefLoader.Random(SteamLobby.Settings.difficulty);
+            // Client first, so the must-haves suit who it's for.
+            TestSeed.Next("client");
+            _style = _clients.Count > 0 ? UnityEngine.Random.Range(0, _clients.Count) : -1;
+            var r = _style >= 0
+                ? BriefLoader.RandomFor(_clients[_style], SteamLobby.Settings.difficulty)
+                : BriefLoader.Random(SteamLobby.Settings.difficulty);
             _theme = Mathf.Max(0, _themes.FindIndex(t => t.name == r.theme));
             _preset = r.measurementPreset;
-            _style = -1;
             _occasion = "";
             _ownWords = false;
             _quality = (int)(r.requirements.FirstOrDefault(o => o.type == "Quality")?.min ?? 0);

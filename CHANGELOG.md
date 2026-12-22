@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Shuffle it all** (and the brief you start from) now picks a client too, and the style must-haves are that client's own styles. Stricter briefs ask for more of them.
+
 ## 0.5.1
 
 - **Ready** in the lobby now keeps the game's own brown outline while you're ready, instead of a ring that was hard to see.

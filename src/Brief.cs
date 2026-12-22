@@ -55,7 +55,11 @@ namespace DressmakerVersus
         /// The styles a client is known for: the tags their story jobs most often ask for at least some of,
         /// e.g. "Elegant, Romantic, Glamour". Words only; the setter picks any numbers as must-haves.
         /// </summary>
-        public static string Styles(CharacterDefinition client, int most = 3) => string.Join(", ",
+        public static string Styles(CharacterDefinition client, int most = 3) =>
+            string.Join(", ", StyleTags(client, most).Select(t => t.PrettyName));
+
+        /// <summary>The style tags a client asks for most across their jobs, most characteristic first.</summary>
+        public static List<ItemTag> StyleTags(CharacterDefinition client, int most = 3) =>
             QuestDefinition.AllQuestDefinitions
                 .Where(q => q.questGiverCharacter == client)
                 .SelectMany(q => q.completionRequirements.OfType<TagScoreRequirement>())
@@ -63,7 +67,8 @@ namespace DressmakerVersus
                 .GroupBy(t => t.tag)
                 .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(t => t.targetScore))
                 .Take(most)
-                .Select(g => g.Key.PrettyName));
+                .Select(g => g.Key)
+                .ToList();
 
         public static CharacterDefinition ClientOf(string name) =>
             string.IsNullOrEmpty(name) ? null : CharacterDefinition.AllCharacterDefinitions.FirstOrDefault(c => c != null && c.name == name);
@@ -133,6 +138,37 @@ namespace DressmakerVersus
                 measurementPreset = UnityEngine.Random.Range(0, QuestGenerationRules.Instance.measurementPresets.Count),
                 requirements = gen.additionalRequirements.Select(h => ToSpec(h.questRequirement)).Where(s => s != null).ToList(),
             };
+        }
+
+        /// <summary>
+        /// A random brief written for this client: the game's generator picks the theme, quality and extra
+        /// must-have; the style must-haves become the client's own styles. Stricter briefs ask for more of them
+        /// (the same total style points the generator would ask for: 25 easygoing to 175 fussy).
+        /// </summary>
+        public static BriefSpec RandomFor(CharacterDefinition client, float difficulty)
+        {
+            var spec = Random(difficulty);
+            var styles = StyleTags(client);
+            if (styles.Count == 0) return spec;
+            difficulty = Mathf.Clamp01(difficulty);
+            float total = (int)Mathf.Lerp(25f, 175f, difficulty) / 5 * 5;
+            int count = Mathf.Clamp(Mathf.CeilToInt(total / 60f), 1, styles.Count);
+            var picked = styles.Take(Mathf.Min(styles.Count, count + 1)).ToList().Shuffled().Take(count).ToList();
+            var rules = QuestGenerationRules.Instance;
+            float each = Mathf.Max(25f, (int)(total / count) / 5 * 5);
+
+            var themes = Themes.Where(b => !picked.Any(b.Excludes)).ToList();
+            if (themes.Count > 0 && Themes.FirstOrDefault(b => b.name == spec.theme) is QuestBrief t && picked.Any(t.Excludes))
+                spec.theme = themes.ChooseRandom().name;
+
+            // The client's styles replace the generator's; an "at most" on one of them would contradict it.
+            spec.requirements.RemoveAll(r => r.type == "Tag" && (r.min != null || picked.Any(p => p.name == r.tag)));
+            spec.requirements.InsertRange(spec.requirements.Count(r => r.type == "Quality"), picked.Select(tag =>
+                {
+                    float max = rules.GetTagMaxReq(tag);
+                    return new RequirementSpec { type = "Tag", tag = tag.name, min = max > 0f ? Mathf.Min(each, max) : each };
+                }));
+            return spec;
         }
 
         public static RequirementSpec ToSpec(QuestRequirement q)
