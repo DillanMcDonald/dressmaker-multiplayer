@@ -1,4 +1,4 @@
-﻿# Dressmaker Multiplayer
+﻿# Dressmaker Multiplayer (Unofficial Mod)
 
 **Sew against your friends in [Dressmaker](https://store.steampowered.com/app/4019220/).** Take turns writing a brief, everyone sews a dress for it, then you all vote on the best one without knowing whose is whose.
 
