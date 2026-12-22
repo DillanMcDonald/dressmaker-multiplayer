@@ -11,7 +11,7 @@ using UnityEngine.UI;
 namespace DressmakerVersus
 {
     /// <summary>
-    /// When a brief is written "in the style of" a story character, that character walks up to the
+    /// When a brief names a client (a story character), that character walks up to the
     /// front desk and hands over the commission, using the game's own customer entrance
     /// (DialoguePresenter.ShowCharacterEntrance: door sound, portrait fade-in, bell, dialogue box).
     /// The text is our own (the brief), not a Yarn node, and ends with an "Accept" choice button.
@@ -25,12 +25,12 @@ namespace DressmakerVersus
         private const float AutoAcceptSeconds = 45f;
         private const float CharDelay = 0.02f;
 
-        /// <summary>The story character behind a style choice (QuestDefinition name), or null.</summary>
-        public static CharacterDefinition FindCharacter(string characterStyle)
+        /// <summary>The brief's client (CharacterDefinition name), or null.</summary>
+        public static CharacterDefinition FindCharacter(string client)
         {
             try
             {
-                var c = BriefLoader.StyleOf(characterStyle)?.questGiverCharacter;
+                var c = BriefLoader.ClientOf(client);
                 return c != null && c.sprite != null ? c : null;
             }
             catch (Exception e)
@@ -44,11 +44,13 @@ namespace DressmakerVersus
         public static string Line(QuestState quest, BriefSpec spec, int wallet)
         {
             // Themes are already the customer's own words ("I need a dress for my job as blacksmith.").
-            string theme = quest.questBrief != null ? quest.questBrief.PrettyName.Trim() : "I need something special.";
+            string theme = BriefLoader.OccasionOf(spec, quest.questBrief).Trim();
+            if (theme.Length == 0) theme = "I need something special.";
+            else if (!".!?".Contains(theme[theme.Length - 1])) theme += ".";
             string time = spec.timeLimitSeconds > 0 ? " and " + Words.Minutes(spec.timeLimitSeconds) : "";
             int n = quest.additionalRequirements?.Count ?? 0;
             string reqs = n > 0 ? " I've written my wishes in your sketchbook." : "";
-            return $"Hello, dressmaker! {theme} I'd like it in my style. " +
+            return $"Hello, dressmaker! {theme} " +
                    $"You have <sprite=0>{wallet} to spend{time}.{reqs}";
         }
 

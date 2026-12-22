@@ -14,6 +14,7 @@ namespace DressmakerVersus
     {
         public string questId;
         public string themeName;
+        public string occasion;   // the setter's own words for the brief, if any (the sketchbook shows them)
         public int costCap;
         public int wallet;   // gold at the start: this round's budget plus anything saved from earlier rounds
         public int timeLimitSeconds;
@@ -106,7 +107,8 @@ namespace DressmakerVersus
             {
                 questId = quest.id,
                 quest = quest,
-                themeName = quest.questBrief != null ? quest.questBrief.PrettyName : "?",
+                themeName = BriefLoader.OccasionOf(spec, quest.questBrief),
+                occasion = spec.occasion,
                 costCap = spec.costCap,
                 wallet = wallet,
                 timeLimitSeconds = spec.timeLimitSeconds,
@@ -115,7 +117,7 @@ namespace DressmakerVersus
 
             // "In the style of" a character: they walk up to the desk and hand over the brief first.
             var round = Current;
-            var character = BriefDelivery.FindCharacter(spec.characterStyle);
+            var character = BriefDelivery.FindCharacter(spec.client);
             if (character == null || !BriefDelivery.Present(round, character, BriefDelivery.Line(quest, spec, wallet), () => BeginDesigning(round)))
                 BeginDesigning(round);
 

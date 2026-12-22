@@ -429,7 +429,7 @@ namespace DressmakerVersus
                 Theme.Size(Theme.Text(section, $"Round {r.index + 1}, set by {r.setter}", 40, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 52);
                 Theme.Text(section, $"\u201c{r.theme}\u201d", 30, body: true, align: TextAlignmentOptions.Center);
                 if (!string.IsNullOrEmpty(r.style))
-                    Theme.Text(section, "In the style of " + r.style, 26, body: true, align: TextAlignmentOptions.Center, fit: true).color = Theme.ButtonInk;
+                    Theme.Text(section, "For " + r.style, 26, body: true, align: TextAlignmentOptions.Center, fit: true).color = Theme.ButtonInk;
                 if (r.mustHaves.Count > 0)
                     Theme.Text(section, "Must-haves: " + string.Join("  \u00b7  ", r.mustHaves), 24, body: true, align: TextAlignmentOptions.Center).color = Theme.ButtonInk;
                 var picRow = Theme.Row(section, 0);

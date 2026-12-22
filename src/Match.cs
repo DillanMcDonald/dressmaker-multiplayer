@@ -599,9 +599,9 @@ namespace DressmakerVersus
                     spec.costCap = SteamLobby.Settings.costCap;
                     spec.timeLimitSeconds = SteamLobby.Settings.timeLimitMinutes * 60;
                     CurrentBrief = spec;
-                    CurrentTheme = BriefLoader.ThemeOf(spec)?.PrettyName ?? "";
-                    var style = BriefLoader.StyleOf(spec.characterStyle);
-                    CurrentStyle = style != null && style.questGiverCharacter != null ? BriefLoader.StyleName(style) : null;
+                    spec.occasion = Words.Clean(spec.occasion, Words.OccasionLength);
+                    CurrentTheme = BriefLoader.OccasionOf(spec);
+                    CurrentStyle = BriefLoader.ClientOf(spec.client)?.PrettyName;
                     _startPending = true;
                     Notify.Show(IAmSetter ? "Brief sent! Now sew your own." : "The brief is in your sketchbook. Get sewing!", 4f);
                     ReplayEarly();

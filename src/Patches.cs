@@ -53,6 +53,18 @@ namespace DressmakerVersus
         }
     }
 
+    /// <summary>A brief in the setter's own words: the sketchbook (and anything else reading the quest's summary) shows them.</summary>
+    [HarmonyPatch(typeof(QuestRecord), nameof(QuestRecord.Summary), MethodType.Getter)]
+    internal static class OccasionPatch
+    {
+        private static void Postfix(QuestRecord __instance, ref string __result)
+        {
+            var round = Round.Current;
+            if (round != null && !string.IsNullOrEmpty(round.occasion) && ReferenceEquals(__instance, round.quest))
+                __result = round.occasion;
+        }
+    }
+
     /// <summary>The sketchbook adds "Reward: 0" under a brief's must-haves; a match brief pays nothing, so leave it off.</summary>
     [HarmonyPatch(typeof(Sketchbook), "Show", typeof(bool))]
     internal static class SketchbookRewardPatch

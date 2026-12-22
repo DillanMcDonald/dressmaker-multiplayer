@@ -11,13 +11,17 @@ using Object = UnityEngine.Object;
 
 namespace DressmakerVersus
 {
-    /// <summary>This round's setter writes the brief: occasion, a character's style and must-haves. Budget and time are the lobby's.</summary>
+    /// <summary>This round's setter writes the brief: occasion (picked or typed), a client and must-haves. Budget and time are the lobby's.</summary>
     internal static class BriefWindow
     {
         private const int MaxObjectives = 6; // more doesn't fit the list, and is no fun to sew
 
         private static List<QuestBrief> _themes;
-        private static List<QuestDefinition> _styles;
+        private static List<CharacterDefinition> _clients;
+        private static string _occasion = "";
+        private static bool _ownWords; // the occasion is the setter's own words (the box), not the list
+        private static Cycler _sourceRow;
+        private static TMP_InputField _occasionInput;
         private static string[] _themeLabels, _styleLabels;
         private static int _theme, _style = -1, _quality;
         private static int _kind, _option, _amount = MustHaveKinds.All[0].Default;
@@ -37,12 +41,19 @@ namespace DressmakerVersus
         /// <summary>Open, or hidden to the button under the status bar.</summary>
         public static bool IsOpen => _canvas != null;
 
+        /// <summary>The setter is typing an occasion: keys belong to the text box, not the workshop.</summary>
+        public static bool Typing => _canvas != null && _occasionInput != null && _occasionInput.isFocused;
+
         public static void Open()
         {
             _themes = BriefLoader.Themes;
-            _styles = BriefLoader.CharacterStyles;
+            _clients = BriefLoader.Clients;
             _themeLabels = _themes.Select(t => t.PrettyName).ToArray();
-            _styleLabels = _styles.Select(q => $"{BriefLoader.StyleName(q)}  ({BriefLoader.StyleTargets(q)})").ToArray();
+            _styleLabels = _clients.Select(c =>
+            {
+                string styles = BriefLoader.Styles(c);
+                return styles.Length > 0 ? $"{c.PrettyName}  ({styles})" : c.PrettyName;
+            }).ToArray();
             RandomizeValues();
             SetKind(_kind);
             Build();
@@ -73,6 +84,8 @@ namespace DressmakerVersus
             _theme = Mathf.Max(0, _themes.FindIndex(t => t.name == r.theme));
             _preset = r.measurementPreset;
             _style = -1;
+            _occasion = "";
+            _ownWords = false;
             _quality = (int)(r.requirements.FirstOrDefault(o => o.type == "Quality")?.min ?? 0);
             _objectives.Clear();
             _objectives.AddRange(r.requirements.Where(o => o.type != "Quality").Take(MaxObjectives));
@@ -114,11 +127,14 @@ namespace DressmakerVersus
             return new BriefSpec
             {
                 theme = _themes[_theme].name,
-                characterStyle = _style >= 0 ? _styles[_style].name : null,
+                occasion = _ownWords && !string.IsNullOrWhiteSpace(_occasion) ? Words.Clean(_occasion, Words.OccasionLength) : null,
+                client = _style >= 0 ? _clients[_style].name : null,
                 measurementPreset = _preset,
                 requirements = reqs,
             };
         }
+
+        private static GameObject RowOf(Cycler c) => c.Left.transform.parent.parent.gameObject;
 
         /// <summary>A picker row whose arrows change one value and then refresh the labels.</summary>
         private static Cycler Picker(Transform parent, string label, Action<int> step, float height = 52) =>
@@ -212,8 +228,12 @@ namespace DressmakerVersus
             var left = Theme.Column(columns, 690, 10);
             Theme.Text(left, "The look", 36, singleLine: true);
             var look = Theme.Group(left, 4);
-            _themeRow = Picker(look, "Occasion", d => _theme = MathUtils.Wrap(_theme + d, 0, _themes.Count - 1));
-            _styleRow = Picker(look, "In the style of", d => _style = MathUtils.Wrap(_style + d, -1, _styles.Count - 1), 84);
+            // Occasion: either one from the game's list or the setter's own words; only the chosen one shows.
+            _sourceRow = Picker(look, "Occasion", d => _ownWords = !_ownWords);
+            _themeRow = Picker(look, "", d => _theme = MathUtils.Wrap(_theme + d, 0, _themes.Count - 1));
+            _occasionInput = Theme.InputField(look, "I need a dress for...", 650, 56, Words.OccasionLength);
+            _occasionInput.onValueChanged.AddListener(t => _occasion = t);
+            _styleRow = Picker(look, "Client", d => _style = MathUtils.Wrap(_style + d, -1, _clients.Count - 1), 84);
             _portrait = PortraitFrame(_styleRow);
             _qualityRow = Picker(look, "Minimum quality", d => _quality = Mathf.Clamp(_quality + 5 * d, 0, 100));
             Theme.Text(left, "Budget and time (set by the host)", 36, singleLine: true, fit: true);
@@ -260,9 +280,13 @@ namespace DressmakerVersus
         private static void Sync()
         {
             if (_canvas == null) return;
+            _sourceRow.Set(_ownWords ? "In my own words" : "From the list");
             _themeRow.Set(_themeLabels[_theme]);
-            _styleRow.Set(_style < 0 ? "Anyone (free choice)" : _styleLabels[_style]);
-            ShowPortrait(_style < 0 ? null : _styles[_style].questGiverCharacter);
+            RowOf(_themeRow).SetActive(!_ownWords);
+            _occasionInput.gameObject.SetActive(_ownWords);
+            if (_occasionInput.text != _occasion) _occasionInput.SetTextWithoutNotify(_occasion);
+            _styleRow.Set(_style < 0 ? "Nobody in particular" : _styleLabels[_style]);
+            ShowPortrait(_style < 0 ? null : _clients[_style]);
             _qualityRow.Set(_quality == 0 ? "Any" : _quality.ToString());
             _costRow.Set(SteamLobby.Settings.costCap + " gold");
             _timeRow.Set(Steps.MinutesLabel(SteamLobby.Settings.timeLimitMinutes));

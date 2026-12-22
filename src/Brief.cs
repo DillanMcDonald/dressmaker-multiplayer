@@ -15,7 +15,8 @@ namespace DressmakerVersus
         public int costCap = 400;         // each player's wallet in gold
         public int timeLimitSeconds;      // 0 = no timer
         public int measurementPreset = -1; // index into the game's body presets; -1 = random
-        public string characterStyle;     // QuestDefinition name; copies that job's style tag targets
+        public string occasion;           // the setter's own words; shown instead of the theme's when set
+        public string client;             // CharacterDefinition name: who walks up with the brief; null = nobody
         public List<RequirementSpec> requirements = new List<RequirementSpec>();
     }
 
@@ -40,28 +41,44 @@ namespace DressmakerVersus
         /// <summary>Themes a brief can use (the game's non-deprecated mail-order premises).</summary>
         public static List<QuestBrief> Themes => QuestBrief.AllQuestBriefs.Where(b => !b.deprecated).ToList();
 
-        /// <summary>Story jobs whose completion requirements define a character's style (tag targets). Demo-build jobs excluded.</summary>
-        public static List<QuestDefinition> CharacterStyles => QuestDefinition.AllQuestDefinitions
-            .Where(q => q.questGiverCharacter != null
-                        && q.completionRequirements.OfType<TagScoreRequirement>().Any()
+        /// <summary>The story's customers, once each (those who give real jobs and have a portrait), by name.</summary>
+        public static List<CharacterDefinition> Clients => QuestDefinition.AllQuestDefinitions
+            .Where(q => q.questGiverCharacter != null && q.questGiverCharacter.sprite != null
                         && !q.name.EndsWith("Demo", StringComparison.Ordinal)
                         && !q.name.StartsWith("example", StringComparison.OrdinalIgnoreCase))
+            .Select(q => q.questGiverCharacter)
+            .Distinct()
+            .OrderBy(c => c.PrettyName)
             .ToList();
 
-        /// <summary>"Elegant ≥ 75, Goth ≤ 25" for a job's style tag targets.</summary>
-        public static string StyleTargets(QuestDefinition q) => string.Join(", ",
-            q.completionRequirements.OfType<TagScoreRequirement>().Select(t =>
-                $"{t.tag?.name} {(t.comparisonType == ComparisonType.AtMost ? "≤" : "≥")} {t.targetScore}"));
+        /// <summary>
+        /// The styles a client is known for: the tags their story jobs most often ask for at least some of,
+        /// e.g. "Elegant, Romantic, Glamour". Words only; the setter picks any numbers as must-haves.
+        /// </summary>
+        public static string Styles(CharacterDefinition client, int most = 3) => string.Join(", ",
+            QuestDefinition.AllQuestDefinitions
+                .Where(q => q.questGiverCharacter == client)
+                .SelectMany(q => q.completionRequirements.OfType<TagScoreRequirement>())
+                .Where(t => t.tag != null && t.comparisonType != ComparisonType.AtMost)
+                .GroupBy(t => t.tag)
+                .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(t => t.targetScore))
+                .Take(most)
+                .Select(g => g.Key.PrettyName));
+
+        public static CharacterDefinition ClientOf(string name) =>
+            string.IsNullOrEmpty(name) ? null : CharacterDefinition.AllCharacterDefinitions.FirstOrDefault(c => c != null && c.name == name);
+
+        /// <summary>What the brief says it's for: the setter's own words, else the game's theme line.</summary>
+        public static string OccasionOf(BriefSpec spec, QuestBrief theme = null)
+        {
+            if (!string.IsNullOrWhiteSpace(spec?.occasion)) return spec.occasion;
+            theme = theme ?? ThemeOf(spec);
+            return theme != null ? theme.PrettyName : "";
+        }
 
         /// <summary>The brief's theme or style by name (as Build resolves them), or null.</summary>
         public static QuestBrief ThemeOf(BriefSpec spec) =>
             spec == null ? null : TryFindByName(QuestBrief.AllQuestBriefs, spec.theme, b => b.PrettyNameUnlocalizedEnglishDefault);
-
-        public static QuestDefinition StyleOf(string characterStyle) =>
-            TryFindByName(QuestDefinition.AllQuestDefinitions, characterStyle, d => d.PrettyNameUnlocalizedEnglishDefault);
-
-        /// <summary>"Adora: Romantic Evening", as the brief menu and the look back show a style.</summary>
-        public static string StyleName(QuestDefinition q) => $"{q.questGiverCharacter.PrettyName}: {q.PrettyName}";
 
         public static QuestState Build(BriefSpec spec)
         {
@@ -88,17 +105,13 @@ namespace DressmakerVersus
             if (quest.measurementPreset == null)
                 quest.measurementPreset = presets.ChooseRandom().Clone();
 
-            if (!string.IsNullOrEmpty(spec.characterStyle))
-            {
-                var def = FindByName(QuestDefinition.AllQuestDefinitions, spec.characterStyle, d => d.PrettyNameUnlocalizedEnglishDefault);
-                foreach (var t in def.completionRequirements.OfType<TagScoreRequirement>())
-                    reqs.Add(new TagScoreRequirement { tag = t.tag, comparisonType = t.comparisonType, targetScore = t.targetScore });
-            }
-
             foreach (var r in spec.requirements ?? new List<RequirementSpec>())
                 reqs.Add(BuildRequirement(r));
 
             quest.additionalRequirements = reqs.Select(r => new AdditionalQuestRequirementHolder(r)).ToList();
+            // The sketchbook's title: whose job it is, not the game's "Mail order commission".
+            var client = ClientOf(spec.client);
+            quest.customName = client != null ? $"{client.PrettyName}'s commission" : "Commission";
             return quest;
         }
 

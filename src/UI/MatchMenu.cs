@@ -190,7 +190,7 @@ namespace DressmakerVersus
     {
         private static bool Prefix(GameManager __instance)
         {
-            if (NameDressWindow.IsOpen) return false; // Esc while naming the dress only leaves the text box
+            if (NameDressWindow.IsOpen || BriefWindow.Typing) return false; // Esc while typing only leaves the text box
             if (!Match.Active || !VersusProfile.InGame) return true;
             if (__instance.optionsMenu.IsShowing)
             {
@@ -206,7 +206,7 @@ namespace DressmakerVersus
     [HarmonyPatch(typeof(GameManager), nameof(GameManager.IsPaused), MethodType.Getter)]
     internal static class MatchMenuPausedPatch
     {
-        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsOpen || NameDressWindow.IsOpen;
+        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsOpen || NameDressWindow.IsOpen || BriefWindow.Typing;
     }
 
     /// <summary>

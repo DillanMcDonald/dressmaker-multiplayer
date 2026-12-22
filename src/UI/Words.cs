@@ -19,6 +19,8 @@ namespace DressmakerVersus
         }
 
         /// <summary>A player's text shown in rich-text labels: tags stripped, length capped.</summary>
+        public const int OccasionLength = 120;
+
         public static string Clean(string s, int max = 40)
         {
             if (string.IsNullOrWhiteSpace(s)) return "";
