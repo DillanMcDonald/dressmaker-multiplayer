@@ -334,6 +334,43 @@ namespace DressmakerVersus
             return toggle;
         }
 
+        /// <summary>Picture with the game's rounded-corner shape (masked by its roundedButton sprite) and a thin border.</summary>
+        public static RawImage RoundedPicture(Transform parent, Texture texture, float size)
+        {
+            var holder = new GameObject("RoundedPicture", typeof(RectTransform));
+            holder.transform.SetParent(parent, false);
+            Size(holder.transform, size, size);
+
+            var src = _panel.GetComponent<Image>();
+            var clip = new GameObject("Clip", typeof(RectTransform)).AddComponent<Image>();
+            clip.transform.SetParent(holder.transform, false);
+            Stretch(clip.rectTransform);
+            clip.sprite = src.sprite;
+            clip.type = Image.Type.Sliced;
+            clip.pixelsPerUnitMultiplier = src.pixelsPerUnitMultiplier;
+            clip.raycastTarget = false;
+            clip.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+
+            var pic = new GameObject("Picture", typeof(RectTransform)).AddComponent<RawImage>();
+            pic.transform.SetParent(clip.transform, false);
+            Stretch(pic.rectTransform);
+            pic.texture = texture;
+            pic.raycastTarget = false;
+            if (texture == null) pic.color = new Color(0, 0, 0, 0.15f);
+
+            // Border ring as a sibling of the mask so it isn't clipped.
+            var ringSrc = _group.GetComponent<Image>();
+            var ring = new GameObject("Border", typeof(RectTransform)).AddComponent<Image>();
+            ring.transform.SetParent(holder.transform, false);
+            Stretch(ring.rectTransform);
+            ring.sprite = ringSrc.sprite;
+            ring.type = Image.Type.Sliced;
+            ring.pixelsPerUnitMultiplier = ringSrc.pixelsPerUnitMultiplier;
+            ring.color = Ink;
+            ring.raycastTarget = false;
+            return pic;
+        }
+
         /// <summary>Dark name tab (the save menu's header), used for the status bar.</summary>
         public static TMP_Text Pill(Transform parent, string text)
         {

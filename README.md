@@ -22,7 +22,7 @@ Each round one player is the judge and writes the brief (theme, a character's st
 Download `DressmakerVersus-Setup-<version>.exe` from [Releases](../../releases) (or the latest CI run's artifacts) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
 
 - **Update:** run the newer installer; it installs over the old version in place.
-- **Uninstall:** *Settings â†’ Apps â†’ Dressmaker Versus*. You'll be asked whether to also remove BepInEx (say No if you use other BepInEx mods). Your versus saves and submissions are kept.
+- **Uninstall:** *Settings → Apps → Dressmaker Versus*. You'll be asked whether to also remove BepInEx (say No if you use other BepInEx mods). Your versus saves and submissions are kept.
 
 Close the game first; the installer will ask you to. Every player needs the same plugin version.
 

@@ -29,7 +29,7 @@ namespace DressmakerVersus.Net
 
     /// <summary>
     /// Thin wrapper over Steam lobbies. Lobby data carries the settings and mod version;
-    /// member data carries ready/in-game flags; lobby chat carries small JSON control messages (â‰¤4 KB).
+    /// member data carries ready/in-game flags; lobby chat carries small JSON control messages (≤4 KB).
     /// Member state is cached and rebuilt from Steam callbacks, so UI and match code never poll Steam per frame.
     /// </summary>
     internal static class SteamLobby

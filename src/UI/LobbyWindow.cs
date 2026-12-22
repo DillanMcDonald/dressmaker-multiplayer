@@ -172,12 +172,7 @@ private static void BuildHome()
                 var row = Theme.Row(_friendList, 20, TextAnchor.MiddleLeft);
                 Theme.Size(row, -1, 76);
 
-                var pic = new GameObject("Avatar", typeof(RectTransform)).AddComponent<RawImage>();
-                pic.transform.SetParent(row, false);
-                pic.texture = FriendLobbies.Avatar(f.friend);
-                if (pic.texture == null) pic.color = new Color(0, 0, 0, 0.15f);
-                pic.raycastTarget = false;
-                Theme.Size(pic, 64, 64);
+                Theme.RoundedPicture(row, FriendLobbies.Avatar(f.friend), 64);
 
                 var name = Theme.Text(row, f.name, 34);
                 name.textWrappingMode = TextWrappingModes.NoWrap;
