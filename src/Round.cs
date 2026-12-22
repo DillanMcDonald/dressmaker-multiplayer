@@ -394,7 +394,12 @@ namespace DressmakerVersus
                 var quest = round.quest ?? pp.currentQuestState;
                 var dress = GM.activeDress;
                 result.hasDress = dress != null && dress.state != null && quest != null;
-                if (!result.hasDress) return;
+                if (!result.hasDress)
+                {
+                    // No dress meets nothing, but still out of every must-have (0/4, not 0/0).
+                    result.objectivesTotal = Safe(() => quest?.CompletionRequirements.Count(r => r != null) ?? 0);
+                    return;
+                }
 
                 // GetApproximateCost throws on panels that haven't been cut yet (no fabric): DressState.GetFabricCost.
                 result.materialCost = Safe(dress.state.GetApproximateCost, dress.state.GetAccessoryCost);

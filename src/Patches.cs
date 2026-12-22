@@ -40,6 +40,31 @@ namespace DressmakerVersus
         }
     }
 
+    /// <summary>The photo studio's "Sell off the rack" and gift buttons have no place in a match: hide them, not just refuse them.</summary>
+    [HarmonyPatch(typeof(PhotoScene), "Show")]
+    internal static class StudioButtonsPatch
+    {
+        private static void Postfix(PhotoScene __instance)
+        {
+            if (!VersusProfile.Active) return;
+            var t = Traverse.Create(__instance);
+            t.Field("sellDressButton").GetValue<UnityEngine.GameObject>()?.SetActive(false);
+            __instance.giftDressButton?.SetActive(false);
+        }
+    }
+
+    /// <summary>The sketchbook adds "Reward: 0" under a brief's must-haves; a match brief pays nothing, so leave it off.</summary>
+    [HarmonyPatch(typeof(Sketchbook), "Show", typeof(bool))]
+    internal static class SketchbookRewardPatch
+    {
+        private static void Postfix(Sketchbook __instance)
+        {
+            var quest = PlayerProgress.Current?.currentQuestState;
+            if (!VersusProfile.Active || quest == null || quest.Budget > 0 || __instance.requirementsText == null) return;
+            __instance.requirementsText.text = quest.GetRequirementsString() ?? "";
+        }
+    }
+
     /// <summary>
     /// The versus save never completes a quest, so the game always treats it as the first-ever quest and would grey
     /// out every station (the shop included) until the desk bell is rung. Tutorials are skipped there, so keep them usable.

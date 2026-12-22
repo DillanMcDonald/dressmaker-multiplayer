@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using DressmakerVersus.Net;
 using Framework;
+using HarmonyLib;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace DressmakerVersus
@@ -27,6 +29,8 @@ namespace DressmakerVersus
         private static GameObject _full, _mini;
         private static RectTransform _objectiveList;
         private static Cycler _themeRow, _styleRow, _qualityRow, _costRow, _timeRow, _kindRow, _whichRow, _amountRow;
+        private static Image _portrait;
+        private const float PortraitSize = 72;
 
         private const float PanelHeight = 900;
 
@@ -120,6 +124,71 @@ namespace DressmakerVersus
         private static Cycler Picker(Transform parent, string label, Action<int> step, float height = 52) =>
             Theme.Cycle(parent, label, d => { step(d); Sync(); }, 230, height);
 
+        /// <summary>A small round frame between the style picker's left arrow and its label, for the character's face.</summary>
+        private static Image PortraitFrame(Cycler row)
+        {
+            var raw = Theme.RoundedPicture(row.Value.transform.parent, null, PortraitSize);
+            raw.enabled = false; // the frame's own picture slot; the sprite goes in an Image beside it, under the same mask
+            Theme.HolderOf(raw).SetSiblingIndex(row.Value.transform.GetSiblingIndex());
+            var img = new GameObject("Portrait", typeof(RectTransform)).AddComponent<Image>();
+            img.transform.SetParent(raw.transform.parent, false);
+            img.raycastTarget = false;
+            return img;
+        }
+
+        /// <summary>
+        /// The character's face, cropped like the sketchbook's client rolodex: its portrait Image, scaled down to this
+        /// frame, with the character's own rolodex offset and scale. Without a sketchbook, the top of the sprite.
+        /// </summary>
+        private static void ShowPortrait(CharacterDefinition character)
+        {
+            if (_portrait == null) return;
+            var holder = _portrait.GetComponentInParent<Mask>(true).transform.parent;
+            bool show = character != null && character.sprite != null;
+            holder.gameObject.SetActive(show);
+            if (!show) return;
+
+            _portrait.sprite = character.sprite;
+            var rt = _portrait.rectTransform;
+            var game = SingletonBehaviour<Sketchbook>.HasInstance
+                ? Traverse.Create(SingletonBehaviour<Sketchbook>.Instance).Field("portrait").GetValue<Image>() : null;
+            var frame = game != null ? game.transform.parent as RectTransform : null;
+            if (frame != null && frame.rect.width > 1 && frame.rect.height > 1)
+            {
+                // A copy of the rolodex frame, scaled to fit ours, with the portrait laid out in it as the game does.
+                var g = game.rectTransform;
+                float k = PortraitSize / Mathf.Min(frame.rect.width, frame.rect.height);
+                var box = (RectTransform)rt.parent;
+                if (box.name != "Rolodex")
+                {
+                    box = (RectTransform)new GameObject("Rolodex", typeof(RectTransform)).transform;
+                    box.SetParent(rt.parent, false);
+                    rt.SetParent(box, false);
+                }
+                box.anchorMin = box.anchorMax = box.pivot = new Vector2(0.5f, 1f); // the rolodex card is tall: keep its top, the face
+                box.sizeDelta = frame.rect.size * k;
+                box.anchoredPosition = Vector2.zero;
+                rt.anchorMin = g.anchorMin;
+                rt.anchorMax = g.anchorMax;
+                rt.pivot = g.pivot;
+                rt.sizeDelta = g.sizeDelta * k;
+                rt.anchoredPosition = character.rolodexPortraitPosition * k;
+                rt.localScale = Vector3.one * character.rolodexPortraitScale;
+                _portrait.preserveAspect = game.preserveAspect;
+                Plugin.Log.LogInfo($"Portrait {character.name}: frame {frame.rect.size}, image anchors {g.anchorMin}-{g.anchorMax} " +
+                                   $"pivot {g.pivot} size {g.sizeDelta}, at {character.rolodexPortraitPosition} x{character.rolodexPortraitScale}");
+            }
+            else
+            {
+                // Full-body art: show it wide and pinned at the top, so the head fills the frame.
+                float w = PortraitSize * 2.2f, aspect = character.sprite.rect.height / Mathf.Max(1f, character.sprite.rect.width);
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 1f);
+                rt.sizeDelta = new Vector2(w, w * aspect);
+                rt.anchoredPosition = new Vector2(0, PortraitSize * 0.1f);
+                rt.localScale = Vector3.one;
+            }
+        }
+
         private static void Build()
         {
             if (!Theme.Ready) { Plugin.Log.LogError("Brief menu unavailable: menu templates weren't captured."); return; }
@@ -130,7 +199,7 @@ namespace DressmakerVersus
             Theme.Stretch((RectTransform)_full.transform);
             Theme.Backdrop(_full.transform, 0.55f);
             // Centred in the space under the status bar.
-            var panel = Theme.Panel(_full.transform, $"Round {Match.RoundIndex + 1}: you set the brief",
+            var panel = Theme.Panel(_full.transform, "Set the brief",
                 new Vector2(1560, PanelHeight), -Theme.StatusBarInset / 2);
 
             var body = Theme.Column(panel, -1, 14);
@@ -145,6 +214,7 @@ namespace DressmakerVersus
             var look = Theme.Group(left, 4);
             _themeRow = Picker(look, "Occasion", d => _theme = MathUtils.Wrap(_theme + d, 0, _themes.Count - 1));
             _styleRow = Picker(look, "In the style of", d => _style = MathUtils.Wrap(_style + d, -1, _styles.Count - 1), 84);
+            _portrait = PortraitFrame(_styleRow);
             _qualityRow = Picker(look, "Minimum quality", d => _quality = Mathf.Clamp(_quality + 5 * d, 0, 100));
             Theme.Text(left, "Budget and time (set by the host)", 36, singleLine: true, fit: true);
             var limits = Theme.Group(left, 4);
@@ -192,6 +262,7 @@ namespace DressmakerVersus
             if (_canvas == null) return;
             _themeRow.Set(_themeLabels[_theme]);
             _styleRow.Set(_style < 0 ? "Anyone (free choice)" : _styleLabels[_style]);
+            ShowPortrait(_style < 0 ? null : _styles[_style].questGiverCharacter);
             _qualityRow.Set(_quality == 0 ? "Any" : _quality.ToString());
             _costRow.Set(SteamLobby.Settings.costCap + " gold");
             _timeRow.Set(Steps.MinutesLabel(SteamLobby.Settings.timeLimitMinutes));

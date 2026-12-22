@@ -139,7 +139,7 @@ namespace DressmakerVersus
         private static void ShowBallot()
         {
             _ranking.Clear();
-            NewPanel($"Round {Match.RoundIndex + 1}: time to vote", new Vector2(1640, 900));
+            NewPanel("Rank the dresses", new Vector2(1640, 900));
             Theme.Text(_body, "Click the dresses from your favourite to your least favourite. Nobody can see whose is whose; yours is marked just for you.",
                 26, body: true, align: TextAlignmentOptions.Center, fit: true).color = Theme.ButtonInk;
             Theme.Size(Theme.Text(_body, BriefLine(), 30, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 40);
@@ -247,7 +247,7 @@ namespace DressmakerVersus
         private static void ShowResults()
         {
             bool last = Match.RoundIndex + 1 >= Match.RoundCount;
-            NewPanel($"Round {Match.RoundIndex + 1} results", new Vector2(1640, 900));
+            NewPanel("The votes are in", new Vector2(1640, 900));
             Theme.Size(Theme.Text(_body, BriefLine(), 30, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 40);
 
             var standings = Match.RoundStandings;
