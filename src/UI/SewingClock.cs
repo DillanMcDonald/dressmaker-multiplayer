@@ -103,6 +103,7 @@ namespace DressmakerVersus
             _root.sizeDelta = new Vector2(Width, Height);
             _group = _root.gameObject.AddComponent<CanvasGroup>();
             _group.blocksRaycasts = _group.interactable = false;
+            if (WearHudFrame(_root)) _caption.color = Theme.Ink; // the gold counter's card is light: dark ink, like its number
             _ink = _caption.color;
             _spot = -1;
 
@@ -119,18 +120,56 @@ namespace DressmakerVersus
 
             // Time under the face, then a word on what's happening.
             _time = Object.Instantiate(_caption, _root);
-            Theme.Pin(_time.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 30));
+            Theme.Pin(_time.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 36));
             _time.rectTransform.sizeDelta = new Vector2(Width - 8, 42);
             _time.fontSize = 34;
             _time.alignment = TextAlignmentOptions.Center;
 
-            Theme.Pin(_caption.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 8));
-            _caption.rectTransform.sizeDelta = new Vector2(Width - 8, 24);
-            _caption.fontSize = 17;
+            Theme.Pin(_caption.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 14));
+            _caption.rectTransform.sizeDelta = new Vector2(Width - 24, 22); // inside the frame's side trim
+            _caption.enableAutoSizing = true; // "Sewing time" and "Handing in" shrink to fit; short words stay at full size
+            _caption.fontSizeMin = 10;
+            _caption.fontSizeMax = 15;
             _caption.alignment = TextAlignmentOptions.Center;
             _shown = -1;
             _shownCaption = null;
             return true;
+        }
+
+        /// <summary>
+        /// Dress the clock in the frame the game's own gold counter wears (dark wood with brass corners), so it
+        /// reads as part of the workshop HUD. Keeps the plain name-tab look if the counter can't be found.
+        /// </summary>
+        private static bool WearHudFrame(RectTransform root)
+        {
+            var back = root.Find("Back")?.GetComponent<Image>();
+            var gold = Object.FindFirstObjectByType<GoldDisplay>(FindObjectsInactive.Include);
+            if (back == null || gold == null) { Plugin.Log.LogInfo("Clock: no gold counter frame to copy."); return false; }
+
+            Image frame = null;
+            var t = gold.transform;
+            for (int up = 0; up < 3 && t != null && frame == null; up++, t = t.parent)
+            {
+                frame = Framed(t);
+                for (int i = 0; i < t.childCount && frame == null; i++) frame = Framed(t.GetChild(i));
+            }
+            if (frame == null) { Plugin.Log.LogInfo("Clock: gold counter has no sliced frame; keeping the tab look."); return false; }
+
+            Plugin.Log.LogInfo($"Clock: wearing HUD frame '{frame.sprite.name}' from {frame.name} (border {frame.sprite.border}, ppu x{frame.pixelsPerUnitMultiplier}).");
+            back.sprite = frame.sprite;
+            back.type = Image.Type.Sliced;
+            back.color = frame.color;
+            back.pixelsPerUnitMultiplier = frame.pixelsPerUnitMultiplier;
+            return true;
+        }
+
+        /// <summary>A visible 9-sliced image with real borders: a frame, not a fill or an icon.</summary>
+        private static Image Framed(Transform t)
+        {
+            var img = t.GetComponent<Image>();
+            if (img == null || img.sprite == null || img.type != Image.Type.Sliced || img.sprite.border == Vector4.zero) return null;
+            var size = ((RectTransform)t).rect.size;
+            return size.x >= 80 && size.y >= 40 ? img : null;
         }
 
         private static void Face(RectTransform rt, Sprite sprite, Color color)

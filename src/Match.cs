@@ -406,7 +406,11 @@ namespace DressmakerVersus
 
         public static void SendBrief(BriefSpec spec)
         {
-            if (!IAmSetter || Phase != MatchPhase.Briefing) return;
+            if (!IAmSetter || Phase != MatchPhase.Briefing)
+            {
+                Plugin.Log.LogWarning($"Brief not sent: setter={IAmSetter}, phase={Phase}, round={RoundIndex + 1}/{RoundCount}");
+                return;
+            }
             SteamLobby.Send("brief", new JObject { ["index"] = RoundIndex, ["spec"] = JObject.FromObject(spec) });
         }
 
@@ -600,6 +604,10 @@ namespace DressmakerVersus
                     _startPending = true;
                     Notify.Show(IAmSetter ? "Brief sent! Now sew your own." : "The brief is in your sketchbook. Get sewing!", 4f);
                     ReplayEarly();
+                    break;
+
+                case "brief":
+                    Plugin.Log.LogWarning($"Brief ignored: from setter={sender == Setter}, phase={Phase}, index={(int?)p?["index"]} vs round {RoundIndex}");
                     break;
 
                 case "call_time" when fromHost && Phase == MatchPhase.Designing && thisRound && CurrentBrief != null:

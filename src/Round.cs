@@ -121,8 +121,10 @@ namespace DressmakerVersus
 
             Plugin.Log.LogInfo($"Round started: theme={Current.themeName}, cap={spec.costCap}, saved={saved}, " +
                                $"time={spec.timeLimitSeconds}s, objectives={quest.additionalRequirements.Count}");
-            Notify.Show($"Happy sewing! You have {wallet} gold" + (saved > 0 ? $" ({saved} saved from earlier rounds)" : "") +
-                        (spec.timeLimitSeconds > 0 ? " and " + Words.Minutes(spec.timeLimitSeconds) + "." : "."), 5f);
+            string clock = spec.timeLimitSeconds > 0 ? $" You have {Words.Minutes(spec.timeLimitSeconds)}. Happy sewing!" : " Happy sewing!";
+            Notify.Show(saved > 0
+                ? $"You received {spec.costCap} gold for the commission, and had {saved} left over in the piggy bank: {wallet} gold to spend.{clock}"
+                : $"You received {spec.costCap} gold for the commission.{clock}", 6f);
             return true;
         }
 
@@ -427,7 +429,7 @@ namespace DressmakerVersus
             try { Submitted?.Invoke(result, dir); }
             catch (Exception e) { Plugin.Log.LogError("Submitted handler failed: " + e); }
             Notify.Show($"Submitted! {result.objectivesMet}/{result.objectivesTotal} objectives met, spent {result.goldSpent}/{round.wallet}." +
-                        (Savings > 0 ? $" {Savings} gold carries over." : ""), 6f);
+                        (Savings > 0 && Match.RoundIndex + 1 < Match.RoundCount ? $" The other {Savings} gold goes in the piggy bank for next time." : ""), 6f);
         }
 
         /// <summary>End the round while the workshop scene is still running.</summary>

@@ -220,6 +220,7 @@ namespace DressmakerVersus
 
         private static void SendBrief()
         {
+            Plugin.Log.LogInfo("Brief: send pressed.");
             var spec = BuildSpec();
             try { BriefLoader.Build(spec); } // validate before sending
             catch (Exception e) { Notify.Show("Something's off with the brief: " + e.Message, 5f); return; }

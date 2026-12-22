@@ -10,7 +10,7 @@ namespace DressmakerVersus
         public static string Points(int n) => Plural(n, "point");
 
         /// <summary>"15 minutes", rounded up so it never promises more time than there is.</summary>
-        public static string Minutes(int seconds) => Plural(Mathf.CeilToInt(seconds / 60f), "minute");
+        public static string Minutes(int seconds) => seconds < 60 ? Plural(Mathf.Max(1, seconds), "second") : Plural(Mathf.CeilToInt(seconds / 60f), "minute");
 
         public static string Ordinal(int n)
         {
