@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using Framework;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -26,6 +27,9 @@ namespace DressmakerVersus
         };
 
         private const float SlideTime = 0.45f, HoldTime = 1.1f, QueuedHoldTime = 0.4f, TextFade = 0.3f;
+
+        /// <summary>Ease-out curve: fast start, gentle landing. k in 0..1, power 3 = cubic, 4 = quartic.</summary>
+        public static float EaseOut(float k, int power) => 1f - Mathf.Pow(1f - Mathf.Clamp01(k), power);
 
         // ---- wipe ----
 
@@ -58,15 +62,7 @@ namespace DressmakerVersus
                 if (_wipe == null) BuildWipe();
                 _wipe.gameObject.SetActive(true);
                 _words.alpha = 0;
-                float width = Width();
-                _sheet.anchoredPosition = new Vector2(-width, 0);
-                for (float t = 0; t < SlideTime; t += Time.unscaledDeltaTime)
-                {
-                    float k = 1 - t / SlideTime;
-                    _sheet.anchoredPosition = new Vector2(-width * k * k * k * k, 0);
-                    yield return null;
-                }
-                _sheet.anchoredPosition = Vector2.zero;
+                yield return Slide(-Width(), 0, ease: true);
 
                 while (Pending.Count > 0)
                 {
@@ -84,13 +80,7 @@ namespace DressmakerVersus
                     if (Pending.Count > 0) _words.alpha = 0;
                 }
 
-                width = Width();
-                for (float t = 0; t < SlideTime; t += Time.unscaledDeltaTime)
-                {
-                    float k = t / SlideTime;
-                    _sheet.anchoredPosition = new Vector2(width * k * k * k * k, 0);
-                    yield return null;
-                }
+                yield return Slide(0, Width(), ease: false);
             }
             finally
             {
@@ -98,6 +88,18 @@ namespace DressmakerVersus
                 if (_wipe != null) _wipe.gameObject.SetActive(false);
                 _wiping = false;
             }
+        }
+
+        /// <summary>Move the sheet from x to x: easing out (settling in) when covering, accelerating away when leaving.</summary>
+        private static IEnumerator Slide(float from, float to, bool ease)
+        {
+            for (float t = 0; t < SlideTime; t += Time.unscaledDeltaTime)
+            {
+                float k = ease ? EaseOut(t / SlideTime, 4) : Mathf.Pow(t / SlideTime, 4);
+                _sheet.anchoredPosition = new Vector2(Mathf.Lerp(from, to, k), 0);
+                yield return null;
+            }
+            _sheet.anchoredPosition = new Vector2(to, 0);
         }
 
         private static void Run(Action a)
@@ -133,7 +135,7 @@ namespace DressmakerVersus
             hem.color = Hem;
             hem.raycastTarget = false;
 
-            var stitchInk = new Color(Theme.Ink.r, Theme.Ink.g, Theme.Ink.b, 0.7f);
+            var stitchInk = Theme.Ink.WithAlpha(0.7f);
             for (int i = 0; i < 48; i++) // 40px pitch covers tall aspect ratios; the excess sits off-screen
             {
                 var s = Theme.NewRect("Stitch", hemRt).gameObject.AddComponent<Image>();
@@ -177,29 +179,34 @@ namespace DressmakerVersus
         {
             const float life = 3f, fade = 0.6f, gravity = 700f, drag = 0.6f;
             var rect = area.rect;
+            // Own sub-canvas, outside the area's layout: moving pieces rebatch only themselves, not the whole screen.
+            var layer = Theme.NewRect("Confetti", area);
+            Theme.Stretch(layer);
+            Theme.IgnoreLayout(layer);
+            layer.gameObject.AddComponent<Canvas>();
+            var group = layer.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = group.interactable = false;
             var pieces = new RectTransform[count];
-            var images = new Image[count];
             var vel = new Vector2[count];
             var spin = new float[count];
+            var angle = new float[count];
             var phase = new float[count];
-            var colours = new Color[count];
 
             for (int i = 0; i < count; i++)
             {
-                var rt = Theme.NewRect("Confetti", area);
-                rt.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+                var rt = Theme.NewRect("Piece", layer);
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(Random.Range(6f, 14f), Random.Range(10f, 22f));
                 rt.anchoredPosition = new Vector2(
                     Random.Range(rect.xMin, rect.xMax) - rect.center.x,
                     rect.yMax - rect.center.y + Random.Range(10f, 160f));
-                rt.localRotation = Quaternion.Euler(0, 0, Random.Range(0f, 360f));
+                angle[i] = Random.Range(0f, 360f);
+                rt.localRotation = Quaternion.Euler(0, 0, angle[i]);
                 var img = rt.gameObject.AddComponent<Image>();
                 img.raycastTarget = false;
-                img.color = colours[i] = Palette[Random.Range(0, Palette.Length)];
+                img.color = Palette[Random.Range(0, Palette.Length)];
                 pieces[i] = rt;
-                images[i] = img;
                 vel[i] = new Vector2(Random.Range(-140f, 140f), Random.Range(-60f, 220f));
                 spin[i] = Random.Range(-540f, 540f);
                 phase[i] = Random.Range(0f, Mathf.PI * 2);
@@ -207,9 +214,9 @@ namespace DressmakerVersus
 
             for (float t = 0; t < life; t += Time.unscaledDeltaTime)
             {
-                if (area == null) yield break; // pieces went with it
+                if (layer == null) yield break; // pieces went with it
                 float dt = Time.unscaledDeltaTime;
-                float alpha = Mathf.Clamp01((life - t) / fade);
+                group.alpha = Mathf.Clamp01((life - t) / fade);
                 float damp = Mathf.Exp(-drag * dt);
                 for (int i = 0; i < count; i++)
                 {
@@ -219,16 +226,13 @@ namespace DressmakerVersus
                     vel[i] *= damp;
                     float sway = Mathf.Sin(t * 4f + phase[i]) * 60f;
                     rt.anchoredPosition += new Vector2((vel[i].x + sway) * dt, vel[i].y * dt);
-                    rt.localRotation = Quaternion.Euler(0, 0, rt.localEulerAngles.z + spin[i] * dt);
-                    var c = colours[i];
-                    c.a = alpha;
-                    images[i].color = c;
+                    angle[i] += spin[i] * dt;
+                    rt.localRotation = Quaternion.Euler(0, 0, angle[i]);
                 }
                 yield return null;
             }
 
-            for (int i = 0; i < count; i++)
-                if (pieces[i] != null) UnityEngine.Object.Destroy(pieces[i].gameObject);
+            if (layer != null) UnityEngine.Object.Destroy(layer.gameObject);
         }
 
         // ---- reveals ----
@@ -249,7 +253,7 @@ namespace DressmakerVersus
             {
                 if (tr == null) yield break;
                 float s;
-                if (t < grow) { float k = 1 - t / grow; s = peak * (1 - k * k * k); }
+                if (t < grow) s = peak * EaseOut(t / grow, 3);
                 else { float k = (t - grow) / settle; s = Mathf.Lerp(peak, 1, k * k * (3 - 2 * k)); }
                 tr.localScale = new Vector3(s, s, 1);
                 yield return null;

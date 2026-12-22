@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using Steamworks;
 using UnityEngine;
@@ -64,11 +64,9 @@ namespace DressmakerVersus.Net
                     var msg = SteamNetworkingMessage_t.FromIntPtr(Inbox[i]);
                     var sender = msg.m_identityPeer.GetSteamID();
                     if (msg.m_cbSize <= 4 || SteamLobby.Find(sender) == null) continue;
-                    var data = new byte[msg.m_cbSize];
-                    Marshal.Copy(msg.m_pData, data, 0, data.Length);
-                    var jpeg = new byte[data.Length - 4];
-                    Array.Copy(data, 4, jpeg, 0, jpeg.Length);
-                    Received?.Invoke(sender, BitConverter.ToInt32(data, 0), jpeg);
+                    var jpeg = new byte[msg.m_cbSize - 4];
+                    Marshal.Copy(msg.m_pData + 4, jpeg, 0, jpeg.Length);
+                    Received?.Invoke(sender, Marshal.ReadInt32(msg.m_pData), jpeg);
                 }
                 catch (Exception e) { Plugin.Log.LogError("Bad photo message: " + e); }
                 finally { SteamNetworkingMessage_t.Release(Inbox[i]); }
@@ -78,7 +76,7 @@ namespace DressmakerVersus.Net
         /// <summary>Shrink a saved photo to a small JPEG for sending, and return it as a texture too.</summary>
         public static byte[] Compress(byte[] png, out Texture2D texture)
         {
-            var full = new Texture2D(2, 2);
+            var full = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             full.LoadImage(png);
             var rt = RenderTexture.GetTemporary(Width, Height);
             Graphics.Blit(full, rt);
@@ -86,17 +84,20 @@ namespace DressmakerVersus.Net
             RenderTexture.active = rt;
             texture = new Texture2D(Width, Height, TextureFormat.RGB24, false);
             texture.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
-            texture.Apply();
             RenderTexture.active = prev;
             RenderTexture.ReleaseTemporary(rt);
             UnityEngine.Object.Destroy(full);
-            return texture.EncodeToJPG(Quality);
+            var jpeg = texture.EncodeToJPG(Quality);
+            texture.Apply(false, makeNoLongerReadable: true); // upload once; keep no CPU copy for the rest of the match
+            return jpeg;
         }
 
         public static Texture2D Decode(byte[] jpeg)
         {
-            var tex = new Texture2D(2, 2);
-            return tex.LoadImage(jpeg) ? tex : null;
+            var tex = new Texture2D(2, 2, TextureFormat.RGB24, false);
+            if (tex.LoadImage(jpeg, markNonReadable: true)) return tex;
+            UnityEngine.Object.Destroy(tex);
+            return null;
         }
     }
 }

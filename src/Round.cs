@@ -15,12 +15,13 @@ namespace DressmakerVersus
         public string questId;
         public string themeName;
         public int costCap;
+        public int wallet;   // gold at the start: this round's budget plus anything saved from earlier rounds
         public int timeLimitSeconds;
         public float startTime;
         public bool submitting;
-        public bool briefing;   // customer still at the front desk; the clock hasn't started
+        public bool warnedThird;
 
-        public float Elapsed => briefing ? 0f : Time.realtimeSinceStartup - startTime;
+        public float Elapsed => Time.realtimeSinceStartup - startTime;
         public float Remaining => timeLimitSeconds > 0 ? Mathf.Max(0f, timeLimitSeconds - Elapsed) : float.PositiveInfinity;
     }
 
@@ -39,6 +40,7 @@ namespace DressmakerVersus
         public bool timedOut;
         public bool hasDress;
         public bool hasPhoto;
+        public string dressName;
         public List<ObjectiveScore> objectives = new List<ObjectiveScore>();
     }
 
@@ -54,6 +56,9 @@ namespace DressmakerVersus
     internal static class Round
     {
         public static RoundState Current { get; private set; }
+
+        /// <summary>Gold left unspent at the last submission; added to the next round's budget. Reset when a match starts.</summary>
+        public static int Savings;
         public static string SubmissionsDir => Path.Combine(Plugin.DataDir, "submissions");
 
         /// <summary>Raised after a submission is written: (result, folder).</summary>
@@ -61,7 +66,8 @@ namespace DressmakerVersus
 
         private static GameManager GM => SingletonBehaviour<GameManager>.Instance;
 
-        public static bool Start(BriefSpec spec)
+        /// <summary>Start sewing to a brief. The clock counts from <paramref name="startedAt"/> (when the brief arrived), so everyone gets the same time.</summary>
+        public static bool Start(BriefSpec spec, float startedAt)
         {
             if (Current != null)
             {
@@ -76,7 +82,8 @@ namespace DressmakerVersus
             var gm = GM;
             var pp = PlayerProgress.Current;
 
-            // Fresh wallet: no leftover commissions, fabric, accessories or cut pieces; gold = cost cap.
+            // Fresh workshop: no leftover commissions, fabric, accessories or cut pieces.
+            // Gold = this round's budget plus whatever was saved in earlier rounds.
             // Done before Current is set, because the round's patches block gold gains and new commissions.
             if (gm.activeDress != null) gm.ClearDress();
             pp.activeCommissions.Clear();
@@ -84,7 +91,9 @@ namespace DressmakerVersus
             pp.ownedFabricPieces.Clear();
             pp.ownedAccessories.Clear();
             pp.cutouts.Clear();
-            gm.AddGold(Mathf.Max(0, spec.costCap) - pp.gold);
+            int saved = Mathf.Max(0, Savings);
+            int wallet = Mathf.Max(0, spec.costCap) + saved;
+            gm.AddGold(wallet - pp.gold);
             gm.BeginCommission(quest);
 
             Current = new RoundState
@@ -92,30 +101,28 @@ namespace DressmakerVersus
                 questId = quest.id,
                 themeName = quest.questBrief != null ? quest.questBrief.PrettyName : "?",
                 costCap = spec.costCap,
+                wallet = wallet,
                 timeLimitSeconds = spec.timeLimitSeconds,
-                startTime = Time.realtimeSinceStartup,
+                startTime = startedAt,
             };
 
             // "In the style of" a character: they walk up to the desk and hand over the brief first.
             var round = Current;
             var character = BriefDelivery.FindCharacter(spec.characterStyle);
-            round.briefing = character != null;
-            if (!round.briefing || !BriefDelivery.Present(round, character, BriefDelivery.Line(quest, spec), () => BeginDesigning(round)))
+            if (character == null || !BriefDelivery.Present(round, character, BriefDelivery.Line(quest, spec, wallet), () => BeginDesigning(round)))
                 BeginDesigning(round);
 
-            Plugin.Log.LogInfo($"Round started: theme={Current.themeName}, cap={spec.costCap}, " +
+            Plugin.Log.LogInfo($"Round started: theme={Current.themeName}, cap={spec.costCap}, saved={saved}, " +
                                $"time={spec.timeLimitSeconds}s, objectives={quest.additionalRequirements.Count}");
-            Notify.Show($"Happy sewing! You have {spec.costCap} gold" +
-                        (spec.timeLimitSeconds > 0 ? $" and {spec.timeLimitSeconds / 60f:0.#} min." : "."), 5f);
+            Notify.Show($"Happy sewing! You have {wallet} gold" + (saved > 0 ? $" ({saved} saved from earlier rounds)" : "") +
+                        (spec.timeLimitSeconds > 0 ? " and " + Words.Minutes(spec.timeLimitSeconds) + "." : "."), 5f);
             return true;
         }
 
-        /// <summary>Commission in hand: start the clock and open the sketchbook.</summary>
+        /// <summary>Commission in hand: open the sketchbook.</summary>
         private static void BeginDesigning(RoundState round)
         {
             if (Current != round) return;
-            round.briefing = false;
-            round.startTime = Time.realtimeSinceStartup;
             GM.SetScene(GameManager.Scene.Sketchbook);
         }
 
@@ -127,8 +134,16 @@ namespace DressmakerVersus
 
         public static void Tick()
         {
-            if (Current != null && Current.timeLimitSeconds > 0 && Current.Remaining <= 0f)
-                Submit(timedOut: true);
+            var r = Current;
+            if (r == null || r.timeLimitSeconds <= 0 || r.submitting) return;
+            if (!r.warnedThird && r.Remaining <= r.timeLimitSeconds / 3f && r.Remaining > 0f)
+            {
+                r.warnedThird = true;
+                Theme.Sound("pauseOpenSound");
+                SewingClock.Pulse();
+                Notify.Show($"A third of your time left: {Words.Minutes((int)r.Remaining)} to go!", 4f);
+            }
+            if (r.Remaining <= 0f) Submit(timedOut: true);
         }
 
         /// <summary>
@@ -151,25 +166,43 @@ namespace DressmakerVersus
                 yield return new WaitForSecondsRealtime(1.5f);
             }
             if (Current == null) yield break; // aborted meanwhile
-            WriteSubmission(timedOut);
+
+            // Name it, with the time that's left (or a short grace period once time is up).
+            string name = "";
+            if (GM.activeDress != null)
+            {
+                var round = Current;
+                float deadline = Time.realtimeSinceStartup + (timedOut || round.timeLimitSeconds <= 0
+                    ? (timedOut ? NameGraceSeconds : float.PositiveInfinity)
+                    : Mathf.Max(NameGraceSeconds, round.Remaining));
+                NameDressWindow.Open(timedOut, deadline);
+                while (NameDressWindow.IsOpen && Time.realtimeSinceStartup < deadline && Current == round) yield return null;
+                name = NameDressWindow.Take();
+                if (Current != round) yield break;
+            }
+            WriteSubmission(timedOut, name);
         }
 
-        private static void WriteSubmission(bool timedOut)
+        private const float NameGraceSeconds = 20f;
+
+        private static void WriteSubmission(bool timedOut, string dressName)
         {
             var round = Current;
             var pp = PlayerProgress.Current;
             var quest = pp.currentQuestState;
             var dress = GM.activeDress;
-            int spent = round.costCap - pp.gold;
+            int spent = round.wallet - pp.gold;
+            Savings = Mathf.Max(0, pp.gold);
 
             var result = new SubmissionResult
             {
                 theme = round.themeName,
-                costCap = round.costCap,
+                costCap = round.wallet,
                 goldSpent = spent,
                 secondsUsed = round.Elapsed,
                 timedOut = timedOut,
                 hasDress = dress != null && quest != null,
+                dressName = Words.Clean(dressName),
             };
 
             string dir = Path.Combine(SubmissionsDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
@@ -200,12 +233,12 @@ namespace DressmakerVersus
 
             File.WriteAllText(Path.Combine(dir, "result.json"), JsonConvert.SerializeObject(result, Formatting.Indented));
             Plugin.Log.LogInfo($"Submission saved to {dir}: {result.objectivesMet}/{result.objectivesTotal} objectives, " +
-                               $"spent {spent}/{round.costCap}, photo={result.hasPhoto}");
+                               $"spent {spent}/{round.wallet}, photo={result.hasPhoto}");
 
             Cleanup(quest);
             try { Submitted?.Invoke(result, dir); }
             catch (Exception e) { Plugin.Log.LogError("Submitted handler failed: " + e); }
-            Notify.Show($"Submitted! {result.objectivesMet}/{result.objectivesTotal} objectives met, spent {spent}/{round.costCap}.", 6f);
+            Notify.Show($"Submitted! {result.objectivesMet}/{result.objectivesTotal} objectives met, spent {spent}/{round.wallet}." + (Savings > 0 ? $" {Savings} gold carries over." : ""), 6f);
         }
 
         /// <summary>End the round while the workshop scene is still running.</summary>

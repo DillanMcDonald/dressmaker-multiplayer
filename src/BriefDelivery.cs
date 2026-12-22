@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Linq;
 using Framework;
+using DressmakerVersus.Net;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -27,13 +28,9 @@ namespace DressmakerVersus
         /// <summary>The story character behind a style choice (QuestDefinition name), or null.</summary>
         public static CharacterDefinition FindCharacter(string characterStyle)
         {
-            if (string.IsNullOrEmpty(characterStyle)) return null;
             try
             {
-                var def = QuestDefinition.AllQuestDefinitions.FirstOrDefault(d =>
-                    string.Equals(d.name, characterStyle, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(d.PrettyNameUnlocalizedEnglishDefault, characterStyle, StringComparison.OrdinalIgnoreCase));
-                var c = def != null ? def.questGiverCharacter : null;
+                var c = BriefLoader.StyleOf(characterStyle)?.questGiverCharacter;
                 return c != null && c.sprite != null ? c : null;
             }
             catch (Exception e)
@@ -44,16 +41,15 @@ namespace DressmakerVersus
         }
 
         /// <summary>What the customer says.</summary>
-        public static string Line(QuestState quest, BriefSpec spec)
+        public static string Line(QuestState quest, BriefSpec spec, int wallet)
         {
             // Themes are already the customer's own words ("I need a dress for my job as blacksmith.").
             string theme = quest.questBrief != null ? quest.questBrief.PrettyName.Trim() : "I need something special.";
-            int minutes = Mathf.CeilToInt(spec.timeLimitSeconds / 60f);
-            string time = spec.timeLimitSeconds > 0 ? $" and {minutes} minute{(minutes == 1 ? "" : "s")}" : "";
+            string time = spec.timeLimitSeconds > 0 ? " and " + Words.Minutes(spec.timeLimitSeconds) : "";
             int n = quest.additionalRequirements?.Count ?? 0;
             string reqs = n > 0 ? " I've written my wishes in your sketchbook." : "";
             return $"Hello, dressmaker! {theme} I'd like it in my style. " +
-                   $"You have <sprite=0>{spec.costCap} to spend{time}.{reqs}";
+                   $"You have <sprite=0>{wallet} to spend{time}.{reqs}";
         }
 
         /// <summary>
@@ -286,10 +282,49 @@ namespace DressmakerVersus
         }
     }
 
-    /// <summary>While a brief is being delivered, the desk's own queue (gossip, bell, debriefs) waits.</summary>
+    /// <summary>
+    /// During a match the front desk belongs to the Dress-Off: the game's own queue (story visitors,
+    /// gossip, debriefs) never starts, and the bell can't summon a customer.
+    /// </summary>
     [HarmonyPatch(typeof(FrontDesk), nameof(FrontDesk.StartPresentationLoop))]
     internal static class BriefDeliveryDeskPatch
     {
-        private static bool Prefix() => !BriefDelivery.Active;
+        private static bool Prefix() => !BriefDelivery.Active && !Match.Active;
+    }
+
+    /// <summary>Greys out the desk bell for the whole match, so it can't be clicked at all.</summary>
+    internal static class DeskBell
+    {
+        private static Selectable _bell;
+        private static FrontDesk _desk;
+
+        public static void Sync()
+        {
+            if (!SingletonBehaviour<FrontDesk>.HasInstance) return;
+            var desk = SingletonBehaviour<FrontDesk>.Instance;
+            if (desk != _desk)
+            {
+                _desk = desk;
+                var field = Traverse.Create(desk).Field("bellButton").GetValue();
+                _bell = field as Selectable ?? (field as GameObject)?.GetComponent<Selectable>() ?? (field as Component)?.GetComponent<Selectable>();
+                if (_bell == null) Plugin.Log.LogWarning("Desk bell button not found; the bell stays clickable (rings are still refused).");
+            }
+            if (_bell == null) return;
+            bool usable = !Match.Active;
+            if (_bell.interactable != usable) _bell.interactable = usable;
+        }
+    }
+
+    [HarmonyPatch(typeof(FrontDesk), "RingBell")]
+    internal static class BriefDeliveryBellPatch
+    {
+        private static bool Prefix()
+        {
+            if (!Match.Active) return true;
+            Notify.Show(Match.Phase == MatchPhase.Briefing
+                ? $"No walk-ins today: {SteamLobby.Name(Match.Setter)} is still writing the brief."
+                : "No walk-ins during a Dress-Off. Your customer is the brief!", 3f);
+            return false;
+        }
     }
 }

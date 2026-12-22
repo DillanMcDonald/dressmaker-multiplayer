@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using DressmakerVersus.Net;
 using Framework;
 using HarmonyLib;
@@ -115,9 +114,9 @@ namespace DressmakerVersus
                 var state = Theme.Text(row, PlayerState(id), 28, align: TextAlignmentOptions.Right, singleLine: true, fit: true);
                 state.color = id == Match.Setter && Match.Phase == MatchPhase.Briefing ? Theme.Accent : Theme.ButtonInk;
                 Theme.Size(state, 170, 48);
-                var pts = Theme.Text(row, (Match.Totals.TryGetValue(id, out int t) ? t : 0) + " pts", 28,
-                    align: TextAlignmentOptions.Right, singleLine: true);
-                Theme.Size(pts, 90, 48);
+                var pts = Theme.Text(row, Words.Points(Match.TotalOf(id)), 28,
+                    align: TextAlignmentOptions.Right, singleLine: true, fit: true);
+                Theme.Size(pts, 130, 48);
             }
         }
 
@@ -193,7 +192,7 @@ namespace DressmakerVersus
     [HarmonyPatch(typeof(GameManager), nameof(GameManager.IsPaused), MethodType.Getter)]
     internal static class MatchMenuPausedPatch
     {
-        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsOpen;
+        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsOpen || NameDressWindow.IsOpen;
     }
 
     /// <summary>

@@ -36,7 +36,7 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Build plugin
-        run: dotnet build DressmakerVersus.csproj -c Release -nologo
+        run: dotnet build DressmakerMultiplayer.csproj -c Release -nologo
 
       - name: Cache BepInEx download
         uses: actions/cache@v4
@@ -60,7 +60,7 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          & $env:ISCC /Q "/DAppVersion=${{ steps.version.outputs.version }}" installer\DressmakerVersus.iss
+          & $env:ISCC /Q "/DAppVersion=${{ steps.version.outputs.version }}" installer\DressmakerMultiplayer.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
       - name: Smoke test install / update / uninstall
@@ -78,7 +78,7 @@ jobs:
           }
 
           $game = NewGame "FakeDressmaker"
-          $plugin = "$game\BepInEx\plugins\DressmakerVersus\DressmakerVersus.dll"
+          $plugin = "$game\BepInEx\plugins\DressmakerMultiplayer\DressmakerMultiplayer.dll"
 
           Run $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$game", "/LOG=$env:RUNNER_TEMP\install.log")
           Expect $plugin $true
@@ -86,8 +86,12 @@ jobs:
           Expect "$game\BepInEx\core\BepInEx.dll" $true
           Write-Host "Fresh install OK"
 
+          # An update over a pre-rename install (Dressmaker Versus) removes the old plugin folder.
+          $old = "$game\BepInEx\plugins\DressmakerVersus"
+          New-Item -ItemType Directory -Force $old | Out-Null; Set-Content "$old\DressmakerVersus.dll" "old"
           Run $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$game", "/LOG=$env:RUNNER_TEMP\update.log")
           Expect $plugin $true
+          Expect $old $false
           Write-Host "Update (reinstall over existing) OK"
 
           Uninstall $game
@@ -101,19 +105,19 @@ jobs:
           $other = NewGame "FakeDressmakerWithBepInEx"
           Copy-Item build/bepinex/* $other -Recurse -Force
           Run $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$other", "/LOG=$env:RUNNER_TEMP\install2.log")
-          Expect "$other\BepInEx\plugins\DressmakerVersus\DressmakerVersus.dll" $true
+          Expect "$other\BepInEx\plugins\DressmakerMultiplayer\DressmakerMultiplayer.dll" $true
           Uninstall $other
-          Expect "$other\BepInEx\plugins\DressmakerVersus\DressmakerVersus.dll" $false
+          Expect "$other\BepInEx\plugins\DressmakerMultiplayer\DressmakerMultiplayer.dll" $false
           Expect "$other\winhttp.dll" $true
           Expect "$other\BepInEx\core\BepInEx.dll" $true
           Write-Host "Uninstall OK (pre-existing BepInEx kept)"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DressmakerVersus-${{ steps.version.outputs.version }}
+          name: DressmakerMultiplayer-${{ steps.version.outputs.version }}
           path: |
             build/installer/*.exe
-            bin/Release/DressmakerVersus.dll
+            bin/Release/DressmakerMultiplayer.dll
 
       - name: Publish release
         if: github.ref_type == 'tag'
@@ -121,5 +125,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release create $env:GITHUB_REF_NAME build/installer/*.exe bin/Release/DressmakerVersus.dll `
-            --title "Dressmaker Versus $env:GITHUB_REF_NAME" --generate-notes
+          gh release create $env:GITHUB_REF_NAME build/installer/*.exe bin/Release/DressmakerMultiplayer.dll `
+            --title "Dressmaker Multiplayer $env:GITHUB_REF_NAME" --generate-notes

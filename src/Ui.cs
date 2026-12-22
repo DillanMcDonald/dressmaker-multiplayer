@@ -17,6 +17,7 @@ namespace DressmakerVersus
     {
         private const int MaxShown = 3;
         private static RectTransform _stack;
+        private static Canvas _canvas;
 
         public static void Show(string text, float seconds = 3f)
         {
@@ -28,19 +29,15 @@ namespace DressmakerVersus
             Plugin.Instance.StartCoroutine(Play(bubble.GetComponent<CanvasGroup>(), seconds));
         }
 
-        /// <summary>Under whatever sits at the top centre: the status bar or the setter's "Round N" tab.</summary>
-        private static float Below()
-        {
-            if (BriefWindow.ShowingBrief) return BriefWindow.HeaderBottom + 12;
-            return Theme.StatusBarInset;
-        }
+        /// <summary>Under whatever sits at the top centre: the status bar, or an open menu's title tab.</summary>
+        private static float Below() => Mathf.Max(Theme.StatusBarInset, Theme.TopTabsBottom(_canvas) + 12);
 
         private static bool EnsureStack()
         {
             if (_stack != null) return true;
             if (!Theme.Ready) return false;
-            var canvas = Theme.Canvas("DressmakerVersus.Bubbles", 120, persistent: true);
-            _stack = Theme.NewRect("Stack", canvas.transform);
+            _canvas = Theme.Canvas("DressmakerVersus.Bubbles", 120, persistent: true);
+            _stack = Theme.NewRect("Stack", _canvas.transform);
             Theme.Pin(_stack, new Vector2(0.5f, 1f), new Vector2(0, -Theme.StatusBarInset));
             _stack.sizeDelta = new Vector2(900, 0);
             var layout = _stack.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -56,7 +53,7 @@ namespace DressmakerVersus
         {
             for (float t = 0; t < 0.25f && group != null; t += Time.unscaledDeltaTime)
             {
-                float k = 1f - Mathf.Pow(1f - t / 0.25f, 4); // quartic out, like the game's
+                float k = Fx.EaseOut(t / 0.25f, 4); // quartic out, like the game's
                 group.alpha = k;
                 group.transform.localScale = Vector3.one * Mathf.Lerp(0.92f, 1f, k);
                 yield return null;
@@ -80,16 +77,18 @@ namespace DressmakerVersus
     /// </summary>
     internal static class Overlay
     {
-        private static string _text;
+        private static int _key = int.MinValue;
         private static TMP_Text _label;
         private static GameObject _root;
 
+        /// <summary>Redraws only when the phase or round changes.</summary>
         public static void Update()
         {
-            string text = Build();
-            if (text == _text) return;
+            int key = VersusProfile.InGame ? (int)Match.Phase * 1000 + Match.RoundIndex : -1;
+            if (key == _key) return;
             if (_label == null && !Create()) return;
-            _text = text;
+            _key = key;
+            string text = key < 0 ? null : Match.PhaseTitle();
             _root.SetActive(text != null);
             if (text != null) _label.text = text;
         }
@@ -104,17 +103,5 @@ namespace DressmakerVersus
             return true;
         }
 
-        private static string Build()
-        {
-            if (!VersusProfile.InGame) return null;
-
-            if (!Match.Active) return null;
-            switch (Match.Phase)
-            {
-                case MatchPhase.Loading: return "Waiting for everyone to arrive...";
-                case MatchPhase.Over: return "That's the match!";
-                default: return "Round " + (Match.RoundIndex + 1);
-            }
-        }
     }
 }

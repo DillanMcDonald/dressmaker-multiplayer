@@ -14,6 +14,7 @@ namespace DressmakerVersus
     public class SubmitNotice
     {
         public int round;
+        public string name;
         public int objectivesMet;
         public int objectivesTotal;
         public bool allMet;
@@ -26,12 +27,18 @@ namespace DressmakerVersus
     internal sealed class RoundRecord
     {
         public int index;
-        public string setter, theme, style;
+        public string setter, theme, style, dressName;
         public List<string> mustHaves = new List<string>();
         public CSteamID winner;
-        public string winnerName;
         public int winnerPoints;
         public Texture2D photo;
+    }
+
+    /// <summary>A place in the standings. Equal points share a place ("1st, 1st, 3rd").</summary>
+    internal struct Standing
+    {
+        public CSteamID id;
+        public int points, place;
     }
 
     /// <summary>
@@ -47,8 +54,10 @@ namespace DressmakerVersus
         public static bool Active => Phase != MatchPhase.None;
         public static List<CSteamID> SetterOrder { get; private set; } = new List<CSteamID>();
         public static int RoundIndex { get; private set; } = -1;
-        public static int RoundCount => SetterOrder.Count;
-        public static CSteamID Setter => RoundIndex >= 0 && RoundIndex < SetterOrder.Count ? SetterOrder[RoundIndex] : CSteamID.Nil;
+        /// <summary>Times around the table, fixed when the match starts.</summary>
+        public static int Laps { get; private set; } = 1;
+        public static int RoundCount => SetterOrder.Count * Laps;
+        public static CSteamID Setter => RoundIndex >= 0 && RoundIndex < RoundCount ? SetterOrder[RoundIndex % SetterOrder.Count] : CSteamID.Nil;
         public static bool IAmSetter => Setter == SteamLobby.Me;
 
         public static Dictionary<CSteamID, SubmitNotice> Submissions { get; } = new Dictionary<CSteamID, SubmitNotice>();
@@ -60,20 +69,50 @@ namespace DressmakerVersus
         public static HashSet<CSteamID> RoundBonus { get; } = new HashSet<CSteamID>();
         public static Dictionary<CSteamID, int> Totals { get; } = new Dictionary<CSteamID, int>();
         public static List<RoundRecord> History { get; } = new List<RoundRecord>();
-        /// <summary>The brief everyone is sewing to this round.</summary>
+        /// <summary>The brief everyone is sewing to this round, with its theme and style resolved for display.</summary>
         public static BriefSpec CurrentBrief { get; private set; }
+        public static string CurrentTheme { get; private set; } = "";
+        public static string CurrentStyle { get; private set; }
+        /// <summary>When this round's brief arrived: everyone's sewing clock counts from here.</summary>
+        public static float BriefArrivedAt { get; private set; }
 
         /// <summary>Players still at the table.</summary>
         public static IEnumerable<CSteamID> Present => SetterOrder.Where(id => SteamLobby.Find(id) != null);
 
-        private static BriefSpec _pendingBrief;
-        private static CSteamID _lastOwner = CSteamID.Nil;
+        public static int TotalOf(CSteamID id) => Totals.GetValueOrDefault(id);
+        public static int RoundPointsOf(CSteamID id) => RoundPoints.GetValueOrDefault(id);
+
+        /// <summary>This round's dresses, best first; ties keep ballot order but share a place.</summary>
+        public static List<Standing> RoundStandings =>
+            Rank(RoundPoints.OrderByDescending(kv => kv.Value).ThenBy(kv => VoteOrder.IndexOf(kv.Key)));
+
+        /// <summary>Everyone's match total, best first.</summary>
+        public static List<Standing> MatchStandings =>
+            Rank(SetterOrder.Select(id => new KeyValuePair<CSteamID, int>(id, TotalOf(id))).OrderByDescending(kv => kv.Value));
+
+        private static List<Standing> Rank(IEnumerable<KeyValuePair<CSteamID, int>> ordered)
+        {
+            var list = new List<Standing>();
+            foreach (var kv in ordered)
+            {
+                int place = list.Count > 0 && list[list.Count - 1].points == kv.Value ? list[list.Count - 1].place : list.Count + 1;
+                list.Add(new Standing { id = kv.Key, points = kv.Value, place = place });
+            }
+            return list;
+        }
+
+        /// <summary>The name its maker gave a dress, or its ballot letter.</summary>
+        public static string DressName(CSteamID id) =>
+            Submissions.TryGetValue(id, out var s) && !string.IsNullOrEmpty(s.name) ? $"\u201c{s.name}\u201d" : "Dress " + Letter(id);
+
+        private static bool _startPending;
         private static string _setterName = "";
 
         public static void Hook()
         {
             SteamLobby.MessageReceived += OnMessage;
-            SteamLobby.Changed += OnMembersChanged;
+            SteamLobby.Changed += () => { if (SteamLobby.IsHost) HostAdvance(); };
+            SteamLobby.OwnerChanged += () => { if (Active && SteamLobby.IsHost) Notify.Show("The host left, so you're hosting now.", 5f); };
             Round.Submitted += OnLocalSubmitted;
             PhotoShare.Received += OnPhoto;
         }
@@ -82,6 +121,8 @@ namespace DressmakerVersus
         {
             RoundIndex = -1;
             SetterOrder.Clear();
+            Laps = 1;
+            Round.Savings = 0;
             Totals.Clear();
             foreach (var r in History) if (r.photo != null) Object.Destroy(r.photo);
             History.Clear();
@@ -97,25 +138,19 @@ namespace DressmakerVersus
             Ballots.Clear();
             RoundPoints.Clear();
             RoundBonus.Clear();
-            _pendingBrief = null;
+            _startPending = false;
             CurrentBrief = null;
-            _clockSeconds = 0;
+            CurrentTheme = "";
+            CurrentStyle = null;
         }
 
-        // Round clock, shared by everyone. Starts when the brief arrives.
-        private static float _clockStart;
-        private static int _clockSeconds;
-
-        /// <summary>Time left in a timed round. While sewing, follow our own round, which auto-submits at zero.</summary>
+        /// <summary>Time left in a timed round, counted from the brief's arrival (the customer's walk-up included).</summary>
         public static bool TryGetClock(out float total, out float left)
         {
             total = left = 0;
-            if (Phase != MatchPhase.Designing || !VersusProfile.InGame) return false;
-            var r = Round.Current;
-            if (r != null && r.timeLimitSeconds > 0) { total = r.timeLimitSeconds; left = r.Remaining; return true; }
-            if (_clockSeconds <= 0) return false;
-            total = _clockSeconds;
-            left = Mathf.Max(0f, _clockSeconds - (Time.realtimeSinceStartup - _clockStart));
+            if (Phase != MatchPhase.Designing || !VersusProfile.InGame || CurrentBrief == null || CurrentBrief.timeLimitSeconds <= 0) return false;
+            total = CurrentBrief.timeLimitSeconds;
+            left = Mathf.Max(0f, total - (Time.realtimeSinceStartup - BriefArrivedAt));
             return true;
         }
 
@@ -129,45 +164,42 @@ namespace DressmakerVersus
             return notReady.Count > 0 ? "Waiting on " + string.Join(", ", notReady) : null;
         }
 
-        public static void HostLaunch()
-        {
-            var order = SteamLobby.Members.Select(m => m.id.m_SteamID.ToString()).ToList().Shuffled();
-            SteamLobby.Send("match_start", new JObject { ["setterOrder"] = new JArray(order) });
-        }
-
-        /// <summary>Someone loaded, left or changed state: the host checks whether the match can move on.</summary>
-        private static void OnMembersChanged()
-        {
-            // Host left and Steam handed the lobby to us: rebuild the results so the "Next round" button shows.
-            if (SteamLobby.Owner != _lastOwner)
+        public static void HostLaunch() =>
+            SteamLobby.Send("match_start", new JObject
             {
-                bool promoted = _lastOwner.IsValid() && SteamLobby.IsHost && Active;
-                _lastOwner = SteamLobby.Owner;
-                if (promoted)
-                {
-                    Notify.Show("The host left, so you're hosting now.", 5f);
-                    if (Phase == MatchPhase.Results && VoteWindow.IsOpen) VoteWindow.Open();
-                }
-            }
-            if (!SteamLobby.IsHost) return;
+                ["setterOrder"] = Ids(SteamLobby.Members.Select(m => m.id).ToList().Shuffled()),
+                ["laps"] = Mathf.Clamp(SteamLobby.Settings.laps, 1, Steps.LapsMax),
+            });
+
+        /// <summary>
+        /// The host's one check for whether the match can move on. Runs after every message and every
+        /// lobby change (someone loaded, submitted, voted or left).
+        /// </summary>
+        private static void HostAdvance()
+        {
             switch (Phase)
             {
                 case MatchPhase.Loading:
                     if (SetterOrder.All(id => SteamLobby.Find(id)?.inGame == true))
                         SteamLobby.Send("round", new JObject { ["index"] = 0 });
                     break;
+
                 case MatchPhase.Briefing:
                     // The setter left before sending a brief: skip their round rather than wait forever.
-                    if (SteamLobby.Find(Setter) == null)
-                    {
-                        Plugin.Log.LogInfo($"Setter {_setterName} left during the brief; skipping round {RoundIndex + 1}");
-                        SteamLobby.Send("round_skipped", new JObject { ["index"] = RoundIndex });
-                        if (RoundIndex + 1 >= RoundCount) SteamLobby.Send("match_over");
-                        else SteamLobby.Send("round", new JObject { ["index"] = RoundIndex + 1 });
-                    }
+                    if (SteamLobby.Find(Setter) != null) break;
+                    Plugin.Log.LogInfo($"Setter {_setterName} left during the brief; skipping round {RoundIndex + 1}");
+                    SteamLobby.Send("round_skipped", new JObject { ["index"] = RoundIndex });
+                    NextRoundOrEnd();
                     break;
-                case MatchPhase.Designing: HostTryStartVote(); break;
-                case MatchPhase.Voting: HostTryTally(); break;
+
+                case MatchPhase.Designing:
+                    if (Present.All(Submissions.ContainsKey))
+                        SteamLobby.Send("vote_start", new JObject { ["index"] = RoundIndex, ["order"] = Ids(Submissions.Keys.ToList().Shuffled()) });
+                    break;
+
+                case MatchPhase.Voting:
+                    if (Present.All(Ballots.ContainsKey)) SendTally();
+                    break;
             }
         }
 
@@ -175,22 +207,18 @@ namespace DressmakerVersus
 
         public static void HostNextRound()
         {
-            if (!CanAdvance) return;
+            if (CanAdvance) NextRoundOrEnd();
+        }
+
+        private static void NextRoundOrEnd()
+        {
             if (RoundIndex + 1 >= RoundCount) SteamLobby.Send("match_over");
             else SteamLobby.Send("round", new JObject { ["index"] = RoundIndex + 1 });
         }
 
-        private static void HostTryStartVote()
+        /// <summary>Borda count: with N dresses, a first place is worth N-1 points and a last place 0.</summary>
+        private static void SendTally()
         {
-            if (Phase != MatchPhase.Designing || !Present.All(Submissions.ContainsKey)) return;
-            var order = Submissions.Keys.Select(id => id.m_SteamID.ToString()).ToList().Shuffled();
-            SteamLobby.Send("vote_start", new JObject { ["index"] = RoundIndex, ["order"] = new JArray(order) });
-        }
-
-        private static void HostTryTally()
-        {
-            if (Phase != MatchPhase.Voting || !Present.All(Ballots.ContainsKey)) return;
-            // Borda count: with N dresses, a first place is worth N-1 points and a last place 0.
             int n = VoteOrder.Count;
             var points = VoteOrder.ToDictionary(id => id, id => 0);
             foreach (var ranking in Ballots.Values)
@@ -202,13 +230,8 @@ namespace DressmakerVersus
             foreach (var id in bonus) points[id] += 1;
 
             var pts = new JObject();
-            foreach (var kv in points) pts[kv.Key.m_SteamID.ToString()] = kv.Value;
-            SteamLobby.Send("results", new JObject
-            {
-                ["index"] = RoundIndex,
-                ["points"] = pts,
-                ["bonus"] = new JArray(bonus.Select(id => id.m_SteamID.ToString())),
-            });
+            foreach (var kv in points) pts[Key(kv.Key)] = kv.Value;
+            SteamLobby.Send("results", new JObject { ["index"] = RoundIndex, ["points"] = pts, ["bonus"] = Ids(bonus) });
         }
 
         // ---------- setter ----------
@@ -224,11 +247,7 @@ namespace DressmakerVersus
         public static void SendBallot(List<CSteamID> ranking)
         {
             if (Phase != MatchPhase.Voting) return;
-            SteamLobby.Send("ballot", new JObject
-            {
-                ["index"] = RoundIndex,
-                ["ranking"] = new JArray(ranking.Select(id => id.m_SteamID.ToString())),
-            });
+            SteamLobby.Send("ballot", new JObject { ["index"] = RoundIndex, ["ranking"] = Ids(ranking) });
         }
 
         public static bool HaveVoted => Ballots.ContainsKey(SteamLobby.Me);
@@ -242,10 +261,10 @@ namespace DressmakerVersus
         /// <summary>Called every frame in the versus workshop: start a received brief once the game is ready.</summary>
         public static void InGameTick()
         {
-            if (_pendingBrief == null || Round.Current != null) return;
-            var spec = _pendingBrief;
-            _pendingBrief = null;
-            Round.Start(spec);
+            DeskBell.Sync();
+            if (!_startPending || Round.Current != null) return;
+            _startPending = false;
+            Round.Start(CurrentBrief, BriefArrivedAt);
         }
 
         public static void Leave()
@@ -258,9 +277,18 @@ namespace DressmakerVersus
             SteamLobby.SetMemberFlag(SteamLobby.MemberInGame, false);
         }
 
-        private static CSteamID Id(JToken t) => new CSteamID(ulong.Parse((string)t));
+        private static string Key(CSteamID id) => id.m_SteamID.ToString();
+        private static CSteamID Id(string s) => new CSteamID(ulong.Parse(s));
+        private static CSteamID Id(JToken t) => Id((string)t);
+        private static JArray Ids(IEnumerable<CSteamID> ids) => new JArray(ids.Select(Key));
 
         private static void OnMessage(CSteamID sender, string type, JObject p)
+        {
+            Handle(sender, type, p);
+            if (SteamLobby.IsHost) HostAdvance();
+        }
+
+        private static void Handle(CSteamID sender, string type, JObject p)
         {
             bool fromHost = sender == SteamLobby.Owner;
             bool thisRound = p != null && p["index"] != null && (int)p["index"] == RoundIndex;
@@ -269,6 +297,7 @@ namespace DressmakerVersus
                 case "match_start" when fromHost:
                     ResetState();
                     SetterOrder = p["setterOrder"].Select(Id).ToList();
+                    Laps = Mathf.Max(1, (int?)p["laps"] ?? 1);
                     Phase = MatchPhase.Loading;
                     SteamLobby.SyncPresence(); // no joining mid-match
                     LobbyWindow.Close();
@@ -292,27 +321,34 @@ namespace DressmakerVersus
                             : $"Round {RoundIndex + 1}: {_setterName} is setting the brief. Thread your needles...", 5f);
                         if (IAmSetter) BriefWindow.Open();
                     });
-                    if (SteamLobby.IsHost) OnMembersChanged(); // this round's setter may already be gone
+                    break;
+
+                case "round_skipped" when fromHost && thisRound:
+                    BriefWindow.Close();
+                    Notify.Show($"{_setterName} left the circle, so their round is skipped.", 5f);
                     break;
 
                 case "brief" when sender == Setter && Phase == MatchPhase.Briefing && thisRound:
                     Phase = MatchPhase.Designing;
-                    _clockStart = Time.realtimeSinceStartup;
-                    _clockSeconds = SteamLobby.Settings.timeLimitMinutes * 60;
+                    BriefArrivedAt = Time.realtimeSinceStartup;
                     BriefWindow.Close();
                     // Budget and time always come from the lobby, whatever the setter's client sent.
-                    _pendingBrief = p["spec"].ToObject<BriefSpec>();
-                    _pendingBrief.costCap = SteamLobby.Settings.costCap;
-                    _pendingBrief.timeLimitSeconds = SteamLobby.Settings.timeLimitMinutes * 60;
-                    CurrentBrief = _pendingBrief;
+                    var spec = p["spec"].ToObject<BriefSpec>();
+                    spec.costCap = SteamLobby.Settings.costCap;
+                    spec.timeLimitSeconds = SteamLobby.Settings.timeLimitMinutes * 60;
+                    CurrentBrief = spec;
+                    CurrentTheme = BriefLoader.ThemeOf(spec)?.PrettyName ?? "";
+                    var style = BriefLoader.StyleOf(spec.characterStyle);
+                    CurrentStyle = style != null && style.questGiverCharacter != null ? BriefLoader.StyleName(style) : null;
+                    _startPending = true;
                     Notify.Show(IAmSetter ? "Brief sent! Now sew your own." : "The brief is in your sketchbook. Get sewing!", 4f);
                     break;
 
                 case "submitted":
                     var n = p.ToObject<SubmitNotice>();
                     if (n.round != RoundIndex || Phase != MatchPhase.Designing) break;
+                    n.name = Words.Clean(n.name);
                     Submissions[sender] = n;
-                    if (SteamLobby.IsHost) HostTryStartVote();
                     break;
 
                 case "vote_start" when fromHost && Phase == MatchPhase.Designing && thisRound:
@@ -327,27 +363,21 @@ namespace DressmakerVersus
                     var ranking = p["ranking"].Select(Id).ToList();
                     if (ranking.Count != VoteOrder.Count || ranking.Except(VoteOrder).Any()) break; // malformed
                     Ballots[sender] = ranking;
-                    if (SteamLobby.IsHost) HostTryTally();
                     break;
 
                 case "results" when fromHost && Phase == MatchPhase.Voting && thisRound:
                     RoundPoints.Clear();
                     foreach (var kv in (JObject)p["points"])
                     {
-                        var id = new CSteamID(ulong.Parse(kv.Key));
+                        var id = Id(kv.Key);
                         RoundPoints[id] = (int)kv.Value;
-                        Totals[id] = (Totals.TryGetValue(id, out int t) ? t : 0) + (int)kv.Value;
+                        Totals[id] = TotalOf(id) + (int)kv.Value;
                     }
                     RoundBonus.Clear();
                     foreach (var b in p["bonus"]) RoundBonus.Add(Id(b));
                     Phase = MatchPhase.Results;
                     RecordRound();
                     VoteWindow.Open(); // now shows the results
-                    break;
-
-                case "round_skipped" when fromHost && thisRound:
-                    BriefWindow.Close();
-                    Notify.Show($"{_setterName} left the circle, so their round is skipped.", 5f);
                     break;
 
                 case "match_over" when fromHost:
@@ -361,22 +391,21 @@ namespace DressmakerVersus
         /// <summary>The round's top dress, kept (photo too) for the look back at the end.</summary>
         private static void RecordRound()
         {
-            var spec = CurrentBrief;
-            var theme = spec == null ? null : BriefLoader.Themes.FirstOrDefault(t => t.name == spec.theme);
-            var style = spec?.characterStyle == null ? null : BriefLoader.CharacterStyles.FirstOrDefault(q => q.name == spec.characterStyle);
-            var winner = RoundPoints.OrderByDescending(kv => kv.Value).ThenBy(kv => VoteOrder.IndexOf(kv.Key)).FirstOrDefault();
+            var standings = RoundStandings;
+            if (standings.Count == 0) return;
+            var winner = standings[0];
             var rec = new RoundRecord
             {
                 index = RoundIndex,
                 setter = _setterName,
-                theme = theme != null ? theme.PrettyName : "",
-                style = style != null ? $"{style.questGiverCharacter.PrettyName}: {style.PrettyName}" : null,
-                winner = winner.Key,
-                winnerName = SteamLobby.Name(winner.Key),
-                winnerPoints = winner.Value,
+                theme = CurrentTheme,
+                style = CurrentStyle,
+                dressName = DressName(winner.id),
+                winner = winner.id,
+                winnerPoints = winner.points,
             };
-            if (spec?.requirements != null) rec.mustHaves.AddRange(spec.requirements.Select(BriefLoader.Describe));
-            if (Photos.TryGetValue(winner.Key, out var photo)) { rec.photo = photo; Photos.Remove(winner.Key); }
+            if (CurrentBrief?.requirements != null) rec.mustHaves.AddRange(CurrentBrief.requirements.Select(BriefLoader.Describe));
+            if (Photos.TryGetValue(winner.id, out var photo)) { rec.photo = photo; Photos.Remove(winner.id); }
             History.Add(rec);
         }
 
@@ -413,6 +442,7 @@ namespace DressmakerVersus
             SteamLobby.Send("submitted", new SubmitNotice
             {
                 round = RoundIndex,
+                name = r.dressName,
                 objectivesMet = r.objectivesMet,
                 objectivesTotal = r.objectivesTotal,
                 allMet = r.allObjectivesMet,
@@ -441,20 +471,31 @@ namespace DressmakerVersus
             return i < 0 ? "?" : ((char)('A' + i)).ToString();
         }
 
+        /// <summary>The status bar's text: "Round N" during a round, or what everyone is waiting for.</summary>
+        public static string PhaseTitle()
+        {
+            switch (Phase)
+            {
+                case MatchPhase.None: return null;
+                case MatchPhase.Loading: return "Waiting for everyone to arrive...";
+                case MatchPhase.Over: return "That's the match!";
+                default: return "Round " + (RoundIndex + 1);
+            }
+        }
+
+        /// <summary>The longer line the match menu shows.</summary>
         public static string StatusLine()
         {
             string round = $"Round {RoundIndex + 1}/{RoundCount}";
             int players = Present.Count();
             switch (Phase)
             {
-                case MatchPhase.Loading: return "Waiting for everyone to arrive...";
                 case MatchPhase.Briefing:
                     return $"{round}  |  " + (IAmSetter ? "You're setting the brief" : $"{_setterName} is setting the brief");
                 case MatchPhase.Designing: return $"{round}  |  Dresses in: {Submissions.Count}/{players}";
                 case MatchPhase.Voting: return $"{round}  |  Voting  |  Ballots in: {Ballots.Count}/{players}";
                 case MatchPhase.Results: return $"{round}  |  Results" + (SteamLobby.IsHost ? "" : "  |  Waiting for the host");
-                case MatchPhase.Over: return "That's the match!";
-                default: return null;
+                default: return PhaseTitle();
             }
         }
     }

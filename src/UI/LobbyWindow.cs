@@ -32,9 +32,10 @@ namespace DressmakerVersus
         // Lobby view
         private static TMP_Text _playersTitle, _settingsTitle, _status;
         private static RectTransform _playerList;
-        private static Cycler _cost, _time, _difficulty;
+        private static Cycler _cost, _time, _laps, _difficulty;
         private static Toggle _bonus;
         private static Button _ready, _launch;
+        private static float _avatarRetryAt = float.PositiveInfinity; // a player's Steam avatar was still downloading
 
         public static void Open()
         {
@@ -70,6 +71,7 @@ namespace DressmakerVersus
                 : _browsing ? View.Friends : View.Home;
             if (view != _view) Show(view);
             if (_view == View.Friends && Time.unscaledTime >= _nextFriendScan) RefreshFriends();
+            if (_view == View.Lobby && Time.unscaledTime >= _avatarRetryAt) { _avatarRetryAt = float.PositiveInfinity; _dirty = true; }
             if (!_dirty) return;
             _dirty = false;
             if (_view == View.Lobby) RefreshLobby();
@@ -226,6 +228,7 @@ namespace DressmakerVersus
             var group = Theme.Group(right, 12, fill: true);
             _cost = Theme.Cycle(group, "Fabric budget", d => Edit(s => s.costCap = Steps.Cost(s.costCap, d)), 340);
             _time = Theme.Cycle(group, "Sewing time", d => Edit(s => s.timeLimitMinutes = Steps.Minutes(s.timeLimitMinutes, d)), 340);
+            _laps = Theme.Cycle(group, "Number of rounds", d => Edit(s => s.laps = Steps.Laps(s.laps, d)), 340);
             _difficulty = Theme.Cycle(group, "Surprise brief difficulty",
                 d => Edit(s => s.difficulty = Mathf.Clamp(DifficultyIndex(s.difficulty) + d, 0, 2) / 2f), 340);
             _bonus = Theme.Toggle(group, "Bonus point for meeting every must-have", v => Edit(s => s.objectiveBonus = v));
@@ -261,8 +264,9 @@ namespace DressmakerVersus
             _settingsTitle.text = host ? "House rules" : "House rules (the host decides)";
             _cost.Set(s.costCap + " gold");
             _time.Set(Steps.MinutesLabel(s.timeLimitMinutes));
+            _laps.Set(Steps.LapsLabel(s.laps, SteamLobby.Members.Count));
             _difficulty.Set(Difficulty[DifficultyIndex(s.difficulty)]);
-            _cost.Editable = _time.Editable = _difficulty.Editable = host;
+            _cost.Editable = _time.Editable = _laps.Editable = _difficulty.Editable = host;
             _bonus.SetIsOnWithoutNotify(s.objectiveBonus);
             Theme.SetEnabled(_bonus, host);
 
@@ -287,6 +291,9 @@ namespace DressmakerVersus
             {
                 var row = Theme.Row(_playerList, 12);
                 Theme.Size(row, -1, 48);
+                var face = FriendLobbies.Avatar(m.id);
+                if (face == null) _avatarRetryAt = Mathf.Min(_avatarRetryAt, Time.unscaledTime + 1f);
+                Theme.RoundedPicture(row, face, 44);
                 Theme.Size(Theme.Text(row, m.name + (m.id == SteamLobby.Me ? "  (you)" : ""), 30, singleLine: true, fit: true), -1, 48, 1);
                 if (m.id == SteamLobby.Owner)
                 {
@@ -304,10 +311,15 @@ namespace DressmakerVersus
     /// <summary>Shared ranges for budget and time pickers.</summary>
     internal static class Steps
     {
-        public const int CostStep = 50, CostMin = 50, CostMax = 5000, MinutesMax = 60;
+        public const int CostStep = 50, CostMin = 50, CostMax = 5000, MinutesMax = 60, LapsMax = 5;
 
         public static int Cost(int v, int dir) => Mathf.Clamp(v + dir * CostStep, CostMin, CostMax);
         public static int Minutes(int v, int dir) => Mathf.Clamp(v + dir, 0, MinutesMax);
         public static string MinutesLabel(int v) => v == 0 ? "No limit" : v + " min";
+        public static int Laps(int v, int dir) => Mathf.Clamp(v + dir, 1, LapsMax);
+        /// <summary>"2 times around (6 rounds)": each lap, every player sets one brief.</summary>
+        public static string LapsLabel(int laps, int players) =>
+            (laps == 1 ? "Once around" : laps == 2 ? "Twice around" : laps + " times around") +
+            (players > 0 ? $" ({Words.Plural(laps * players, "round")})" : "");
     }
 }

@@ -12,7 +12,7 @@ namespace DressmakerVersus
         public string theme;              // QuestBrief name; null/empty = random
         public bool randomize;            // start from the game's own generator, then apply the fields below
         public float difficulty = 0.5f;   // 0..1, used when randomize = true
-        public int costCap = 400;         // designer wallet in gold
+        public int costCap = 400;         // each player's wallet in gold
         public int timeLimitSeconds;      // 0 = no timer
         public int measurementPreset = -1; // index into the game's body presets; -1 = random
         public string characterStyle;     // QuestDefinition name; copies that job's style tag targets
@@ -52,6 +52,16 @@ namespace DressmakerVersus
         public static string StyleTargets(QuestDefinition q) => string.Join(", ",
             q.completionRequirements.OfType<TagScoreRequirement>().Select(t =>
                 $"{t.tag?.name} {(t.comparisonType == ComparisonType.AtMost ? "≤" : "≥")} {t.targetScore}"));
+
+        /// <summary>The brief's theme or style by name (as Build resolves them), or null.</summary>
+        public static QuestBrief ThemeOf(BriefSpec spec) =>
+            spec == null ? null : TryFindByName(QuestBrief.AllQuestBriefs, spec.theme, b => b.PrettyNameUnlocalizedEnglishDefault);
+
+        public static QuestDefinition StyleOf(string characterStyle) =>
+            TryFindByName(QuestDefinition.AllQuestDefinitions, characterStyle, d => d.PrettyNameUnlocalizedEnglishDefault);
+
+        /// <summary>"Adora: Romantic Evening", as the brief menu and the look back show a style.</summary>
+        public static string StyleName(QuestDefinition q) => $"{q.questGiverCharacter.PrettyName}: {q.PrettyName}";
 
         public static QuestState Build(BriefSpec spec)
         {
@@ -199,13 +209,11 @@ namespace DressmakerVersus
 
         private static bool Eq(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-        private static T FindByName<T>(IEnumerable<T> items, string name, Func<T, string> altName) where T : ScriptableEnum
-        {
-            var found = items.FirstOrDefault(i => Eq(i.name, name) || (altName != null && Eq(altName(i), name)));
-            if (found == null)
-                throw new BriefException($"Unknown {typeof(T).Name} '{name}'");
-            return found;
-        }
+        private static T FindByName<T>(IEnumerable<T> items, string name, Func<T, string> altName) where T : ScriptableEnum =>
+            TryFindByName(items, name, altName) ?? throw new BriefException($"Unknown {typeof(T).Name} '{name}'");
+
+        private static T TryFindByName<T>(IEnumerable<T> items, string name, Func<T, string> altName) where T : ScriptableEnum =>
+            string.IsNullOrEmpty(name) ? null : items.FirstOrDefault(i => Eq(i.name, name) || (altName != null && Eq(altName(i), name)));
     }
 
     internal class BriefException : Exception

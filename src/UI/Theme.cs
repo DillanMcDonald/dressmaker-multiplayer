@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using Framework;
 using TMPro;
 using UnityEngine;
@@ -134,7 +136,7 @@ namespace DressmakerVersus
             le.flexibleHeight = flexH;
         }
 
-        private static void IgnoreLayout(Component c) => c.gameObject.GetOrAddComponent<LayoutElement>().ignoreLayout = true;
+        internal static void IgnoreLayout(Component c) => c.gameObject.GetOrAddComponent<LayoutElement>().ignoreLayout = true;
 
         /// <summary>Children sized by the group. Columns stretch children across; rows keep their widths.</summary>
         private static void Layout<T>(GameObject go, float spacing, RectOffset padding, TextAnchor align) where T : HorizontalOrVerticalLayoutGroup
@@ -209,9 +211,31 @@ namespace DressmakerVersus
             Layout<VerticalLayoutGroup>(go, 16, new RectOffset(48, 48, 62, 40), TextAnchor.UpperCenter);
             var header = go.transform.Find("Header");
             header.GetComponentInChildren<TMP_Text>().text = title;
+            Headers.RemoveAll(h => h == null);
+            Headers.Add((RectTransform)header);
             IgnoreLayout(header);
             IgnoreLayout(go.transform.Find("border"));
             return rt;
+        }
+
+        private static readonly List<RectTransform> Headers = new List<RectTransform>();
+        private static readonly Vector3[] Corners = new Vector3[4];
+
+        /// <summary>
+        /// How far down from the top of the screen (in <paramref name="canvas"/> units) the lowest panel title tab
+        /// near the top reaches, or 0. Lets toasts sit under whatever menu is open.
+        /// </summary>
+        public static float TopTabsBottom(Canvas canvas)
+        {
+            float lowest = 0, scale = Mathf.Max(0.01f, canvas.scaleFactor);
+            foreach (var h in Headers)
+            {
+                if (h == null || !h.gameObject.activeInHierarchy) continue;
+                h.GetWorldCorners(Corners);
+                float below = (Screen.height - Corners[0].y) / scale; // overlay canvases: world = screen pixels
+                if (below < 0.3f * Screen.height / scale) lowest = Mathf.Max(lowest, below);
+            }
+            return lowest;
         }
 
         /// <summary>Bordered inset box, as used for each block of the options menu.</summary>
@@ -272,6 +296,55 @@ namespace DressmakerVersus
             t.overflowMode = singleLine || fit ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
         }
 
+        /// <summary>One-line text box in the options menu's bordered-box style, with a faint placeholder.</summary>
+        public static TMP_InputField InputField(Transform parent, string placeholder, float width, float height = 64, int maxChars = 40)
+        {
+            var box = NewRect("InputField", parent);
+            Size(box, width, height);
+            var back = SlicedImage(box, _group.GetComponent<Image>(), "Back");
+            back.color = Ink;
+            var fill = SlicedImage(box, _panel.GetComponent<Image>(), "Fill");
+            fill.color = Color.Lerp(_panel.GetComponent<Image>().color, Color.white, 0.35f);
+            fill.rectTransform.offsetMin = new Vector2(4, 4);
+            fill.rectTransform.offsetMax = new Vector2(-4, -4);
+            fill.transform.SetAsFirstSibling();
+
+            var area = NewRect("TextArea", box);
+            Stretch(area);
+            area.offsetMin = new Vector2(20, 6);
+            area.offsetMax = new Vector2(-20, -6);
+            area.gameObject.AddComponent<RectMask2D>();
+
+            TMP_Text Line(string name, string text, Color color)
+            {
+                var t = Text(area, text, height * 0.5f, body: true, align: TextAlignmentOptions.MidlineLeft, singleLine: true);
+                t.name = name;
+                t.color = color;
+                t.overflowMode = TextOverflowModes.Overflow;
+                t.richText = false;
+                Stretch(t.rectTransform);
+                IgnoreLayout(t);
+                return t;
+            }
+            var placeholderText = Line("Placeholder", placeholder, Ink.WithAlpha(0.45f));
+            var text = Line("Text", "", Ink);
+
+            var input = box.gameObject.AddComponent<TMP_InputField>();
+            input.textViewport = area;
+            input.textComponent = text;
+            input.placeholder = placeholderText;
+            input.characterLimit = maxChars;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.richText = false;
+            input.caretColor = Ink;
+            input.customCaretColor = true;
+            input.caretWidth = 2;
+            input.selectionColor = Accent.WithAlpha(0.35f);
+            input.targetGraphic = fill;
+            input.pointSize = text.fontSize;
+            return input;
+        }
+
         /// <summary>Cream menu button with the paw-stitched outline. The label shrinks to fit inside it.</summary>
         public static Button Button(Transform parent, string label, Action onClick, float width = 300, float height = 64, float fontSize = 32)
         {
@@ -294,11 +367,25 @@ namespace DressmakerVersus
         /// <summary>Shows a button as switched on (pressed in, accent label) or back to normal.</summary>
         public static void SetPressed(Button b, bool on)
         {
-            if (b.targetGraphic != null) b.targetGraphic.color = on ? new Color(0.80f, 0.72f, 0.64f) : Color.white;
+            if (!NormalTints.TryGetValue(b, out var normal)) NormalTints[b] = normal = b.colors;
+            var tint = normal;
+            if (on)
+            {
+                tint.normalColor = ReadyGreen;
+                tint.highlightedColor = tint.selectedColor = Color.Lerp(ReadyGreen, Color.white, 0.15f);
+                tint.pressedColor = Color.Lerp(ReadyGreen, Color.black, 0.12f);
+            }
+            b.colors = tint;
+            if (b.transition != Selectable.Transition.ColorTint && b.targetGraphic != null)
+                b.targetGraphic.color = on ? ReadyGreen : Color.white;
             var t = b.GetComponentInChildren<TMP_Text>(true);
-            t.color = on ? Accent : ButtonInk;
+            t.color = on ? Ink : ButtonInk;
             t.richText = true;
         }
+
+        /// <summary>A soft green like the thread spools on the title screen, for a switched-on button ("Ready!").</summary>
+        public static readonly Color ReadyGreen = new Color(0.74f, 0.86f, 0.66f);
+        private static readonly Dictionary<Button, ColorBlock> NormalTints = new Dictionary<Button, ColorBlock>();
 
         /// <summary>Dims and disables a control (or re-enables it).</summary>
         public static void SetEnabled(Selectable s, bool on)
@@ -400,17 +487,31 @@ namespace DressmakerVersus
         public static void Sound(string field)
         {
             if (!SingletonBehaviour<SoundController>.HasInstance) return;
-            var bank = HarmonyLib.Traverse.Create(SingletonBehaviour<SoundController>.Instance).Field(field).GetValue();
-            var play = bank == null ? null : System.Linq.Enumerable.FirstOrDefault(bank.GetType().GetMethods(), m => m.Name == "Play");
-            play?.Invoke(bank, System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(play.GetParameters(), p => p.HasDefaultValue ? p.DefaultValue : null)));
+            var controller = SingletonBehaviour<SoundController>.Instance;
+            if (controller != _soundsOf) { Sounds.Clear(); _soundsOf = controller; }
+            if (!Sounds.TryGetValue(field, out var s))
+            {
+                var bank = HarmonyLib.Traverse.Create(controller).Field(field).GetValue();
+                var play = bank?.GetType().GetMethods().FirstOrDefault(m => m.Name == "Play");
+                s = (bank, play, play?.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray());
+                Sounds[field] = s;
+            }
+            s.play?.Invoke(s.bank, s.args);
         }
+
+        private static readonly Dictionary<string, (object bank, System.Reflection.MethodInfo play, object[] args)> Sounds =
+            new Dictionary<string, (object, System.Reflection.MethodInfo, object[])>();
+        private static SoundController _soundsOf;
+
+        /// <summary>The RoundedPicture's outer rect (holder → clip → picture), to size or place it.</summary>
+        public static RectTransform HolderOf(RawImage pic) => (RectTransform)pic.transform.parent.parent;
 
         /// <summary>Show a texture in a RoundedPicture (a faint placeholder while it's null).</summary>
         public static void SetPicture(RawImage pic, Texture texture)
         {
             pic.texture = texture;
             pic.color = texture == null ? new Color(0, 0, 0, 0.15f) : Color.white;
-            var caption = pic.transform.parent.parent.Find("Caption");
+            var caption = HolderOf(pic).Find("Caption");
             if (caption != null) caption.gameObject.SetActive(texture == null);
         }
 

@@ -12,9 +12,11 @@ namespace DressmakerVersus
     [BepInPlugin(Guid, Name, Version)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "dressmaker.versus";
-        public const string Name = "Dressmaker Versus";
-        public const string Version = "0.3.0";
+        public const string Guid = "dressmaker.multiplayer";
+        public const string Name = "Dressmaker Multiplayer";
+        public const string Version = "0.4.0";
+        /// <summary>Before 0.4.0 the mod was "Dressmaker Versus"; its config file and data folder are carried over once.</summary>
+        private const string OldGuid = "dressmaker.versus", OldDataFolder = "DressmakerVersus";
 
         internal static Plugin Instance;
         internal static ManualLogSource Log;
@@ -29,7 +31,8 @@ namespace DressmakerVersus
         {
             Instance = this;
             Log = Logger;
-            DataDir = Path.Combine(Paths.BepInExRootPath, "DressmakerVersus");
+            DataDir = Path.Combine(Paths.BepInExRootPath, "DressmakerMultiplayer");
+            MigrateFromVersus();
             Directory.CreateDirectory(DataDir);
 
             _minPlayers = Config.Bind("Multiplayer", "MinPlayers", 2,
@@ -40,6 +43,23 @@ namespace DressmakerVersus
             Scene = SceneManager.GetActiveScene().name;
             SceneManager.sceneLoaded += OnSceneLoaded;
             Log.LogInfo($"{Name} {Version} loaded. Data folder: {DataDir}");
+        }
+
+        private void MigrateFromVersus()
+        {
+            try
+            {
+                string oldData = Path.Combine(Paths.BepInExRootPath, OldDataFolder);
+                if (Directory.Exists(oldData) && !Directory.Exists(DataDir)) Directory.Move(oldData, DataDir);
+
+                string oldCfg = Path.Combine(Paths.ConfigPath, OldGuid + ".cfg");
+                if (File.Exists(oldCfg) && !File.Exists(Config.ConfigFilePath))
+                {
+                    File.Move(oldCfg, Config.ConfigFilePath);
+                    Config.Reload();
+                }
+            }
+            catch (System.Exception e) { Logger.LogWarning("Couldn't carry over Dressmaker Versus files: " + e.Message); }
         }
 
         private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, LoadSceneMode mode)
@@ -66,6 +86,7 @@ namespace DressmakerVersus
             LobbyWindow.Update();
             MatchMenu.Update();
             VoteWindow.Update();
+            NameDressWindow.Update();
 
             if (!VersusProfile.InGame) return;
             VersusProfile.EnsurePrepared();

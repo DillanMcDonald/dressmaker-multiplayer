@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <AssemblyName>DressmakerVersus</AssemblyName>
+    <AssemblyName>DressmakerMultiplayer</AssemblyName>
     <RootNamespace>DressmakerVersus</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -34,7 +34,7 @@
 
   <!-- Local dev convenience: copy into the game if it's installed. Skipped in CI. -->
   <Target Name="DeployToGame" AfterTargets="Build" Condition="Exists('$(GameDir)\Dressmaker.exe')">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\BepInEx\plugins\DressmakerVersus" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\BepInEx\plugins\DressmakerMultiplayer" />
   </Target>
 
 </Project>

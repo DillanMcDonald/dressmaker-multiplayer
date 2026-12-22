@@ -6,12 +6,12 @@ namespace DressmakerVersus
 {
     /// <summary>
     /// Pocket-watch in the top-left corner of the play area while a timed round runs: a ring that drains
-    /// with the time left, turning red for the last minute and ticking for the last ten seconds.
+    /// with the time left, turning red for the last third (with a bump when it does) and ticking for the last ten seconds.
     /// Everyone sees it.
     /// </summary>
     internal static class SewingClock
     {
-        private const float WarnSeconds = 60f, PulseSeconds = 10f;
+        private const float PulseSeconds = 10f, BumpSeconds = 1.2f;
         private static readonly Color Warn = new Color(0.93f, 0.47f, 0.36f);
 
         private static RectTransform _canvas, _safe, _root;
@@ -19,6 +19,10 @@ namespace DressmakerVersus
         private static TMP_Text _time, _caption;
         private static Color _ink;
         private static int _shown = -1;
+        private static float _bumpStart = -10f;
+
+        /// <summary>A short bounce to draw the eye (the one-third warning).</summary>
+        public static void Pulse() => _bumpStart = Time.realtimeSinceStartup;
 
         public static void Update()
         {
@@ -31,7 +35,7 @@ namespace DressmakerVersus
             if (!_root.gameObject.activeSelf) _root.gameObject.SetActive(true);
             FitPlayArea();
 
-            bool warn = left <= WarnSeconds;
+            bool warn = left <= total / 3f;
             _fill.fillAmount = Mathf.Clamp01(left / total);
             _fill.color = _time.color = warn ? Warn : _ink;
 
@@ -43,6 +47,8 @@ namespace DressmakerVersus
                 _caption.text = secs == 0 ? "Time's up!" : warn ? "Hurry!" : "Sewing time";
             }
             float pulse = left > 0 && left <= PulseSeconds ? 0.08f * Mathf.Abs(Mathf.Sin(left * Mathf.PI)) : 0f;
+            float bump = Time.realtimeSinceStartup - _bumpStart;
+            if (bump < BumpSeconds) pulse = Mathf.Max(pulse, 0.18f * Mathf.Sin(bump / BumpSeconds * Mathf.PI));
             _root.localScale = Vector3.one * (1f + pulse);
         }
 

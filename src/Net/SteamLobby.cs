@@ -13,8 +13,9 @@ namespace DressmakerVersus.Net
     {
         public int costCap = 400;
         public int timeLimitMinutes = 15;   // 0 = no timer
-        public bool objectiveBonus = true;  // +1 point to each designer who meets every objective
+        public bool objectiveBonus = true;  // +1 point to each player whose dress meets every must-have
         public float difficulty = 0.5f;     // used when the setter shuffles the brief
+        public int laps = 1;                // times around the table: each player sets this many briefs
 
         public LobbySettings Clone() => (LobbySettings)MemberwiseClone();
     }
@@ -60,6 +61,8 @@ namespace DressmakerVersus.Net
         public static event Action<CSteamID, string, JObject> MessageReceived;
         /// <summary>Raised whenever anything the menus show changes: members, settings, status, host.</summary>
         public static event Action Changed;
+        /// <summary>Raised when Steam hands the lobby to a different host (the old one left).</summary>
+        public static event Action OwnerChanged;
 
         private static readonly List<Member> _members = new List<Member>();
         private static CSteamID _pendingJoin = CSteamID.Nil;
@@ -199,6 +202,7 @@ namespace DressmakerVersus.Net
 
         private static void Refresh()
         {
+            var oldOwner = Owner;
             _members.Clear();
             if (InLobby)
             {
@@ -218,6 +222,7 @@ namespace DressmakerVersus.Net
             }
             else Owner = CSteamID.Nil;
             SyncPresence();
+            if (oldOwner.IsValid() && Owner.IsValid() && Owner != oldOwner) OwnerChanged?.Invoke();
             Changed?.Invoke();
         }
 

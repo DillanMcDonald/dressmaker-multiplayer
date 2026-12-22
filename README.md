@@ -1,13 +1,13 @@
-﻿# Dressmaker Versus
+﻿# Dressmaker Multiplayer
 
 A BepInEx 5 plugin that adds a multiplayer "Dress-Off" mode to [Dressmaker](https://store.steampowered.com/app/4019220/).
 
-Each round one player sets the brief (occasion, a character's style, must-haves); the host's lobby settings fix the fabric budget and sewing time. Everyone sews to the brief, the setter included. When every dress is in, everyone ranks all the dresses anonymously (your own included) and the points are added up Borda-style: with N dresses, 1st place on a ballot is worth N-1 points, last is worth 0, plus an optional bonus point for meeting every must-have. Each player sets one round; the best total wins.
+Each round one player sets the brief (occasion, a character's style, must-haves); the host's lobby settings fix the fabric budget and sewing time. Everyone sews to the brief, the setter included. When every dress is in, everyone ranks all the dresses anonymously (your own included) and the points are added up Borda-style: with N dresses, 1st place on a ballot is worth N-1 points, last is worth 0, plus an optional bonus point for meeting every must-have. Unspent gold carries over, so saving in one round buys more fabric in the next. The host picks how many times the brief goes around the table (default once, so each player sets one round); the best total wins.
 
 ## Status
 
-- [x] Separate versus save profile (career saves are never touched)
-- [x] Rounds built on the game's own commission system: objectives show in the sketchbook, cost cap enforced as a gold wallet
+- [x] Separate multiplayer save profile (career saves are never touched)
+- [x] Rounds built on the game's own commission system: objectives show in the sketchbook, cost cap enforced as a gold wallet; unspent gold carries over to the next round
 - [x] Submission capture: dress JSON, photo, objective scores
 - [x] Title screen **Multiplayer** button, Steam friends-only lobby, invites, ready-up, host settings, launch
 - [x] "Invite to Game" / "Join Game" in the Steam friends list while you're in a lobby
@@ -19,14 +19,14 @@ Each round one player sets the brief (occasion, a character's style, must-haves)
 
 ## Install
 
-Download `DressmakerVersus-Setup-<version>.exe` from [Releases](../../releases) (or the latest CI run's artifacts) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
+Download `DressmakerMultiplayer-Setup-<version>.exe` from [Releases](../../releases) (or the latest CI run's artifacts) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
 
 - **Update:** run the newer installer; it installs over the old version in place.
-- **Uninstall:** *Settings → Apps → Dressmaker Versus*. If the installer added BepInEx, it's removed too. If you already had BepInEx, you're asked whether to remove it (say No if you use other BepInEx mods). Your versus saves and submissions are kept.
+- **Uninstall:** *Settings → Apps → Dressmaker Multiplayer*. If the installer added BepInEx, it's removed too. If you already had BepInEx, you're asked whether to remove it (say No if you use other BepInEx mods). Your multiplayer saves and submissions are kept.
 
 Close the game first; the installer will ask you to. Every player needs the same plugin version.
 
-Manual install: install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (win x64) into the Dressmaker folder and copy `DressmakerVersus.dll` to `BepInEx/plugins/DressmakerVersus/`.
+Manual install: install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (win x64) into the Dressmaker folder and copy `DressmakerMultiplayer.dll` to `BepInEx/plugins/DressmakerMultiplayer/`.
 
 ## Build
 
@@ -38,7 +38,7 @@ dotnet build -c Release
 
 If the game is installed at the default Steam path (or you pass `-p:GameDir=...`), the build also copies the DLL into `BepInEx/plugins`.
 
-Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), `installer/DressmakerVersus.iss`.
+Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), `installer/DressmakerMultiplayer.iss`.
 
 ## CI
 

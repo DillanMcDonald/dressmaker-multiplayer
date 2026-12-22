@@ -28,12 +28,6 @@ namespace DressmakerVersus
         private static RectTransform _objectiveList;
         private static Cycler _themeRow, _styleRow, _qualityRow, _costRow, _timeRow, _kindRow, _whichRow, _amountRow;
 
-        /// <summary>The full brief is on screen (not hidden to look around the shop).</summary>
-        public static bool ShowingBrief => _canvas != null && _full != null && _full.activeSelf;
-
-        /// <summary>Distance from the top of the screen to the bottom of the panel's "Round N" tab, in canvas units.</summary>
-        public const float HeaderBottom = 540 - PanelHeight / 2 + Theme.StatusBarInset / 2 + 12; // 1080-tall canvas
-
         private const float PanelHeight = 900;
 
         public static void Open()
@@ -41,7 +35,7 @@ namespace DressmakerVersus
             _themes = BriefLoader.Themes;
             _styles = BriefLoader.CharacterStyles;
             _themeLabels = _themes.Select(t => t.PrettyName).ToArray();
-            _styleLabels = _styles.Select(q => $"{q.questGiverCharacter.PrettyName}: {q.PrettyName}  ({BriefLoader.StyleTargets(q)})").ToArray();
+            _styleLabels = _styles.Select(q => $"{BriefLoader.StyleName(q)}  ({BriefLoader.StyleTargets(q)})").ToArray();
             RandomizeValues();
             SetKind(_kind);
             Build();
