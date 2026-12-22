@@ -93,8 +93,18 @@ def main():
         h = user32.WindowFromPoint(wt.POINT(x, y))
         return h and user32.GetAncestor(h, 2) == hwnd  # GA_ROOT
 
+    held = set()
+
     def on_click(x, y, button, pressed):
-        if not (front() or (pressed and over_game(x, y))):
+        # Presses only on the game (the one that leaves it would steal focus on replay); a release
+        # whenever its press was kept, even if a drag ended outside.
+        if pressed:
+            if not over_game(x, y):
+                return
+            held.add(button)
+        elif button in held:
+            held.discard(button)
+        else:
             return
         lx, ly = local(x, y)
         emit({"e": "down" if pressed else "up", "x": lx, "y": ly, "b": button.name})

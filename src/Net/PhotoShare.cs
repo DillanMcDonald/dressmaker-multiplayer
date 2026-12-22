@@ -78,12 +78,16 @@ namespace DressmakerVersus.Net
         {
             var full = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             full.LoadImage(png);
-            var rt = RenderTexture.GetTemporary(Width, Height);
+            // Keep the photo's own shape: shrink to fit the box, never squash it to the box.
+            float scale = Mathf.Min(1f, Mathf.Min(Width / (float)full.width, Height / (float)full.height));
+            int w = Mathf.Max(1, Mathf.RoundToInt(full.width * scale)), h = Mathf.Max(1, Mathf.RoundToInt(full.height * scale));
+            Plugin.Log.LogInfo($"Photo {full.width}x{full.height} sent as {w}x{h}.");
+            var rt = RenderTexture.GetTemporary(w, h);
             Graphics.Blit(full, rt);
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
-            texture = new Texture2D(Width, Height, TextureFormat.RGB24, false);
-            texture.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            texture = new Texture2D(w, h, TextureFormat.RGB24, false);
+            texture.ReadPixels(new Rect(0, 0, w, h), 0, 0);
             RenderTexture.active = prev;
             RenderTexture.ReleaseTemporary(rt);
             UnityEngine.Object.Destroy(full);

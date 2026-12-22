@@ -37,6 +37,14 @@ def move_to(x, y):
     user32.mouse_event(0x0001 | 0x8000 | 0x4000, nx, ny, 0, None)  # MOVE | ABSOLUTE | VIRTUALDESK
 
 
+def bring_to_front(hwnd):
+    """Put the game back in front. An Alt tap lifts Windows' foreground lock for this process."""
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 2, 0)
+    user32.ShowWindow(hwnd, 9)  # SW_RESTORE, in case it was minimised
+    user32.SetForegroundWindow(hwnd)
+
+
 def client_rect(hwnd):
     r = wt.RECT()
     user32.GetClientRect(hwnd, ctypes.byref(r))
@@ -73,17 +81,20 @@ def main():
     held_buttons, held_keys = set(), set()
 
     def wait_front():
-        warned = False
+        """Wait until the game is in front; returns the seconds waited, or None if stopped."""
+        warned, began = False, time.perf_counter()
         while user32.GetForegroundWindow() != hwnd:
             if not warned:
                 print("Paused: the game window isn't in front.", flush=True)
                 warned = True
             if os.path.exists(stop_file):
-                return False
-            time.sleep(0.2)
+                return None
+            if time.perf_counter() - began > 2:
+                bring_to_front(hwnd)
+            time.sleep(0.5)
         if warned:
             print("Resumed.", flush=True)
-        return True
+        return time.perf_counter() - began
 
     def to_screen(x, y):
         cx, cy, _, _ = client_rect(hwnd)
@@ -105,9 +116,15 @@ def main():
             if os.path.exists(stop_file):
                 print("Stopped by stop file.", flush=True)
                 break
-            if not wait_front():
+            waited = wait_front()
+            if waited is None:
                 break
+            t0 += waited  # a pause shifts the rest of the run; don't rush to catch up
             kind = e["e"]
+            if kind in ("down", "up", "scroll") and not (0 <= e["x"] < w and 0 <= e["y"] < h):
+                continue  # outside the game (e.g. the click that left it): replaying it would steal focus
+            if kind == "up" and getattr(mouse.Button, e["b"]) not in held_buttons:
+                continue  # its press was skipped
             if kind in ("move", "down", "up", "scroll"):
                 move_to(*to_screen(e["x"], e["y"]))
             if kind == "down":
