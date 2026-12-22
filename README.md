@@ -16,20 +16,30 @@ Each round one player is the judge and writes the brief (theme, a character's st
 
 ## Install
 
-1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (win x64) into the Dressmaker folder.
-2. Copy `DressmakerVersus.dll` to `BepInEx/plugins/DressmakerVersus/`.
+Download `DressmakerVersus-Setup-<version>.exe` from [Releases](../../releases) (or the latest CI run's artifacts) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
 
-Every player needs the same plugin version.
+- **Update:** run the newer installer; it installs over the old version in place.
+- **Uninstall:** *Settings → Apps → Dressmaker Versus*. You'll be asked whether to also remove BepInEx (say No if you use other BepInEx mods). Your versus saves and submissions are kept.
+
+Close the game first; the installer will ask you to. Every player needs the same plugin version.
+
+Manual install: install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (win x64) into the Dressmaker folder and copy `DressmakerVersus.dll` to `BepInEx/plugins/DressmakerVersus/`.
 
 ## Build
 
-Requires the .NET 8 SDK and a local Dressmaker install (the project references the game's assemblies from its install folder; set `GameDir` in the `.csproj` if yours differs).
+Requires the .NET 8 SDK. The game isn't needed to compile: the project builds against metadata-only reference assemblies in `lib/refs` (no game code, just type and member signatures). After a game update, regenerate them from your install with `tools/update-refs.ps1` and commit.
 
 ```
 dotnet build -c Release
 ```
 
-The build copies the DLL into the game's `BepInEx/plugins` folder.
+If the game is installed at the default Steam path (or you pass `-p:GameDir=...`), the build also copies the DLL into `BepInEx/plugins`.
+
+Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), `installer/DressmakerVersus.iss`.
+
+## CI
+
+`.github/workflows/build.yml` runs on every push and PR: builds the plugin, builds the installer with BepInEx bundled, then smoke-tests a fresh install, an update and an uninstall in a fake game folder. Pushing a tag `vX.Y.Z` (matching `Version` in `src/Plugin.cs`) publishes a GitHub release with the installer.
 
 ## Keys
 

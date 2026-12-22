@@ -9,30 +9,33 @@
     <Nullable>disable</Nullable>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <GameDir>C:\Program Files (x86)\Steam\steamapps\common\Dressmaker</GameDir>
-    <Managed>$(GameDir)\Dressmaker_Data\Managed</Managed>
-    <BepInExCore>$(GameDir)\BepInEx\core</BepInExCore>
+    <!-- Compile against metadata-only reference assemblies (lib/refs, made by tools/refstrip),
+         so the project builds without the game installed (CI). The game supplies the real DLLs at runtime. -->
+    <RefDir>$(MSBuildThisFileDirectory)lib\refs</RefDir>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Dressmaker</GameDir>
   </PropertyGroup>
 
   <ItemGroup>
-    <Reference Include="BepInEx" HintPath="$(BepInExCore)\BepInEx.dll" Private="false" />
-    <Reference Include="0Harmony" HintPath="$(BepInExCore)\0Harmony.dll" Private="false" />
-    <Reference Include="Assembly-CSharp" HintPath="$(Managed)\Assembly-CSharp.dll" Private="false" />
-    <Reference Include="Framework" HintPath="$(Managed)\Framework.dll" Private="false" />
-    <Reference Include="Newtonsoft.Json" HintPath="$(Managed)\Newtonsoft.Json.dll" Private="false" />
-    <Reference Include="Steamworks" HintPath="$(Managed)\com.rlabrecque.steamworks.net.dll" Private="false" />
-    <Reference Include="UnityEngine" HintPath="$(Managed)\UnityEngine.dll" Private="false" />
-    <Reference Include="UnityEngine.CoreModule" HintPath="$(Managed)\UnityEngine.CoreModule.dll" Private="false" />
-    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(Managed)\UnityEngine.IMGUIModule.dll" Private="false" />
-    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(Managed)\UnityEngine.InputLegacyModule.dll" Private="false" />
-    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(Managed)\UnityEngine.ImageConversionModule.dll" Private="false" />
-    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(Managed)\UnityEngine.TextRenderingModule.dll" Private="false" />
-    <Reference Include="UnityEngine.UIModule" HintPath="$(Managed)\UnityEngine.UIModule.dll" Private="false" />
-    <Reference Include="UnityEngine.UI" HintPath="$(Managed)\UnityEngine.UI.dll" Private="false" />
-    <Reference Include="Unity.TextMeshPro" HintPath="$(Managed)\Unity.TextMeshPro.dll" Private="false" />
+    <Compile Remove="tools\**" />
+    <Reference Include="BepInEx" HintPath="$(RefDir)\BepInEx.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(RefDir)\0Harmony.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(RefDir)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="Framework" HintPath="$(RefDir)\Framework.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(RefDir)\Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="com.rlabrecque.steamworks.net" HintPath="$(RefDir)\com.rlabrecque.steamworks.net.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(RefDir)\UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(RefDir)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(RefDir)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(RefDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(RefDir)\UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(RefDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(RefDir)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(RefDir)\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(RefDir)\Unity.TextMeshPro.dll" Private="false" />
   </ItemGroup>
 
-  <Target Name="DeployToGame" AfterTargets="Build">
+  <!-- Local dev convenience: copy into the game if it's installed. Skipped in CI. -->
+  <Target Name="DeployToGame" AfterTargets="Build" Condition="Exists('$(GameDir)\Dressmaker.exe')">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\BepInEx\plugins\DressmakerVersus" />
   </Target>
 
