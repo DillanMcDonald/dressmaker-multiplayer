@@ -14,6 +14,7 @@ namespace DressmakerVersus
             yield return null;
             yield return null;
             Theme.Capture();
+            Rejoin.TryOnTitle(); // the game closed mid-match last time: back to it (needs the menu templates just captured)
 
             var buttons = Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             var play = buttons.Where(b => Calls(b, "Play")).OrderByDescending(b => b.gameObject.activeInHierarchy).FirstOrDefault();

@@ -174,7 +174,8 @@ namespace DressmakerVersus
             for (int i = 0; i < friends.Count; i++)
             {
                 avatars[i] = FriendLobbies.Avatar(friends[i].friend);
-                sb.Append(friends[i].friend.m_SteamID).Append(friends[i].version).Append(avatars[i] != null).Append(';');
+                sb.Append(friends[i].friend.m_SteamID).Append(friends[i].version).Append(avatars[i] != null)
+                  .Append(friends[i].seated.Count).Append(friends[i].seated.Contains(SteamLobby.Me)).Append(';');
             }
             string key = sb.ToString();
             if (key == _friendsKey) return;
@@ -199,6 +200,14 @@ namespace DressmakerVersus
 
                 bool mismatch = !string.IsNullOrEmpty(f.version) && f.version != Plugin.Version;
                 bool behind = mismatch && Updater.IsNewer(f.version);
+                bool midMatch = f.seated.Count > 0, mine = f.seated.Contains(SteamLobby.Me);
+                if (midMatch && !mismatch)
+                {
+                    var busy = Theme.Text(row, mine ? "Your match is still on!" : "Mid-match", 24,
+                        align: TextAlignmentOptions.Right, singleLine: true, fit: true);
+                    busy.color = Theme.Accent;
+                    Theme.Size(busy, 360, 64);
+                }
                 if (mismatch)
                 {
                     var note = Theme.Text(row, behind ? $"They're on v{f.version}, you're on v{Plugin.Version}" : $"They need to update to v{Plugin.Version}", 24,
@@ -209,7 +218,8 @@ namespace DressmakerVersus
                 var lobby = f.lobby;
                 // We're behind: offer the update in place of Join (it downloads the newest release and restarts the game).
                 if (behind) Theme.Button(row, "Update", Updater.Start, 180, 60, 30);
-                else Theme.SetEnabled(Theme.Button(row, "Join", () => SteamLobby.Join(lobby), 180, 60, 30), !mismatch);
+                else Theme.SetEnabled(Theme.Button(row, mine ? "Rejoin" : "Join", () => SteamLobby.Join(lobby), 180, 60, 30),
+                    !mismatch && (!midMatch || mine));
             }
         }
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (0.6.0)
+
+Everyone in a match needs this version: photos and catch-ups travel in a new form.
+
+**Dropping out and coming back**
+- If someone's game crashes or their connection drops mid-match, they keep their seat for **3 minutes**. Everyone sees "lost their connection", and they show as *reconnecting* in the match menu and waiting lines.
+- Their game comes back by itself: after a crash, starting Dressmaker again goes straight back to the match; after a dropped connection, it rejoins as soon as Steam is back.
+- The host catches them up on everything: the round, the brief, the clock, who's handed in, the votes, the scores, the photos and the look back. They pick up sewing (or voting) where the match is now, with their piggy bank intact.
+- Anything they handed in or voted while cut off is sent again once they're back.
+- If the host is the one who drops, someone else takes over hosting as before, and the old host comes back as a guest.
+- Leaving on purpose (Leave the circle, Save and Quit, Quit to desktop) still counts straight away; nobody waits for you.
+- If they don't make it back in time, the match carries on without them, as before. The host can still skip a brief, call time or count the votes rather than wait.
+- The join list shows **Rejoin** for your own match still in progress, and other circles that are mid-match can't be joined.
+
 ## 0.5.2
 
 - **Shuffle it all** (and the brief you start from) now picks a client too, and the style must-haves are that client's own styles. Stricter briefs ask for more of them.

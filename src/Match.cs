@@ -32,6 +32,8 @@ namespace DressmakerVersus
         public CSteamID winner;
         public int winnerPoints;
         public Texture2D photo;
+        /// <summary>The photo as sent, so the host can pass it on to a player who rejoins.</summary>
+        public byte[] jpeg;
     }
 
     /// <summary>A place in the standings. Equal points share a place ("1st, 1st, 3rd").</summary>
@@ -49,6 +51,9 @@ namespace DressmakerVersus
     /// messages, including the sender, which handles its own messages immediately.
     /// Nothing waits forever: the host moves on without anyone who leaves, never loads, or misses
     /// the hand-in or the vote, and can call time or skip a brief from the match menu.
+    /// Someone who drops out without saying goodbye (a crash, a lost connection) keeps their seat for
+    /// <see cref="ReconnectGraceSeconds"/>: their game comes back to the lobby by itself, and the host
+    /// catches them up with a snapshot of the match sent straight to them.
     /// </summary>
     internal static class Match
     {
@@ -66,6 +71,11 @@ namespace DressmakerVersus
         private const float VoteGraceSeconds = 5f;
         /// <summary>What everyone gets when the host calls time.</summary>
         public const int CallTimeSeconds = 60;
+        /// <summary>How long a player who dropped out keeps their seat while their game tries to come back.</summary>
+        public const float ReconnectGraceSeconds = 180f;
+        /// <summary>How long to wait for the host's catch-up before asking again, and how many times to ask.</summary>
+        private const float SyncRetrySeconds = 6f;
+        private const int SyncTries = 5;
 
         public static MatchPhase Phase { get; private set; } = MatchPhase.None;
         public static bool Active => Phase != MatchPhase.None;
@@ -79,6 +89,8 @@ namespace DressmakerVersus
 
         public static Dictionary<CSteamID, SubmitNotice> Submissions { get; } = new Dictionary<CSteamID, SubmitNotice>();
         public static Dictionary<CSteamID, Texture2D> Photos { get; } = new Dictionary<CSteamID, Texture2D>();
+        /// <summary>This round's photos as they were sent, kept to pass on to anyone who rejoins.</summary>
+        private static Dictionary<CSteamID, byte[]> PhotoJpegs { get; } = new Dictionary<CSteamID, byte[]>();
         /// <summary>The dresses in ballot order; dress i is shown as letter A + i.</summary>
         public static List<CSteamID> VoteOrder { get; } = new List<CSteamID>();
         public static Dictionary<CSteamID, List<CSteamID>> Ballots { get; } = new Dictionary<CSteamID, List<CSteamID>>();
@@ -95,8 +107,11 @@ namespace DressmakerVersus
         /// <summary>When voting closes (realtime), or 0 if the vote has no time limit.</summary>
         public static float VoteEndsAt { get; private set; }
 
-        /// <summary>Players still at the table.</summary>
-        public static IEnumerable<CSteamID> Present => SetterOrder.Where(id => SteamLobby.Find(id) != null);
+        /// <summary>Players still at the table, counting anyone who dropped out and may yet come back.</summary>
+        public static IEnumerable<CSteamID> Present => SetterOrder.Where(id => _seated.Contains(id));
+
+        /// <summary>Dropped out without saying goodbye; their seat is kept while their game tries to come back.</summary>
+        public static bool IsAway(CSteamID id) => _away.ContainsKey(id);
 
         /// <summary>Who the match is waiting on right now (still loading, sewing or voting).</summary>
         public static List<CSteamID> WaitingOn
@@ -151,7 +166,23 @@ namespace DressmakerVersus
         private static float _stuckSince;
         /// <summary>Whoever hosted before the current host: their last messages may still be on the way.</summary>
         private static CSteamID _formerHost = CSteamID.Nil;
+        /// <summary>Who's still in the match: everyone who started it, less anyone who left or didn't come back.</summary>
         private static readonly HashSet<CSteamID> _seated = new HashSet<CSteamID>();
+        /// <summary>Seated players missing from the lobby, with when they went.</summary>
+        private static readonly Dictionary<CSteamID, float> _away = new Dictionary<CSteamID, float>();
+        /// <summary>Players who said they're leaving: gone at once, not given time to come back.</summary>
+        private static readonly HashSet<CSteamID> _byes = new HashSet<CSteamID>();
+        /// <summary>We're back in the lobby and waiting for the host's catch-up; messages meanwhile are held.</summary>
+        private static bool _awaitingSync;
+        private static float _syncAskedAt;
+        private static int _syncTries;
+        private static readonly List<(CSteamID sender, string type, JObject p)> _held = new List<(CSteamID, string, JObject)>();
+        private static readonly List<(CSteamID owner, int round, byte[] jpeg)> _heldPhotos = new List<(CSteamID, int, byte[])>();
+        /// <summary>Steam dropped us from the lobby (a lost connection): no hosting decisions until we're back.</summary>
+        private static bool _dropped;
+        private static float _nextConnectionCheck, _nextRejoinTry;
+        /// <summary>What we sent this round that the host must have (brief, dress, ballot), sent again if it went missing while we were away.</summary>
+        private static JObject _myBrief, _mySubmit, _myBallot;
         /// <summary>Dresses and ballots that arrived before this client reached their phase (lobby chat has no order across senders).</summary>
         private static readonly List<(CSteamID sender, string type, JObject p)> _early = new List<(CSteamID, string, JObject)>();
 
@@ -160,6 +191,10 @@ namespace DressmakerVersus
             SteamLobby.MessageReceived += OnMessage;
             SteamLobby.Changed += OnLobbyChanged;
             SteamLobby.OwnerChanged += OnOwnerChanged;
+            SteamLobby.Rejoined += OnRejoined;
+            SteamLobby.JoinFailed += OnJoinFailed;
+            SteamLobby.SteamReconnected += CheckConnection;
+            Direct.Received += OnDirect;
             Round.Submitted += OnLocalSubmitted;
             PhotoShare.Received += OnPhoto;
         }
@@ -183,6 +218,11 @@ namespace DressmakerVersus
             History.Clear();
             _early.Clear();
             _seated.Clear();
+            _away.Clear();
+            _byes.Clear();
+            _held.Clear();
+            _heldPhotos.Clear();
+            _awaitingSync = _dropped = false;
             _formerHost = CSteamID.Nil;
             _wantVote = false;
             ResetRound();
@@ -193,6 +233,8 @@ namespace DressmakerVersus
             Submissions.Clear();
             foreach (var t in Photos.Values) if (t != null && !History.Any(r => r.photo == t)) Object.Destroy(t); // the winners' live on in the look back
             Photos.Clear();
+            PhotoJpegs.Clear();
+            _myBrief = _mySubmit = _myBallot = null;
             VoteOrder.Clear();
             Ballots.Clear();
             RoundPoints.Clear();
@@ -234,12 +276,258 @@ namespace DressmakerVersus
                 ["laps"] = Mathf.Clamp(SteamLobby.Settings.laps, 1, Steps.LapsMax),
             });
 
-        /// <summary>Called every frame: the host's deadlines (they pass without any message arriving).</summary>
+        /// <summary>Called every frame: reconnecting, and the host's deadlines (they pass without any message arriving).</summary>
         public static void Tick()
         {
-            if (!Active || !SteamLobby.IsHost || Time.realtimeSinceStartup < _nextHostCheck) return;
-            _nextHostCheck = Time.realtimeSinceStartup + 0.5f;
+            float now = Time.realtimeSinceStartup;
+            if (_awaitingSync && now - _syncAskedAt > SyncRetrySeconds) AskForSync();
+            if (!Active) return;
+            if (now > _nextConnectionCheck)
+            {
+                _nextConnectionCheck = now + 3f;
+                CheckConnection();
+            }
+            ExpireAway(now);
+            if (!SteamLobby.IsHost || _dropped || _awaitingSync || now < _nextHostCheck) return;
+            _nextHostCheck = now + 0.5f;
             HostAdvance();
+        }
+
+        // ---------- dropping out and coming back ----------
+
+        /// <summary>Still in the lobby? If Steam dropped us (a lost connection), get back in as soon as Steam is reachable.</summary>
+        private static void CheckConnection()
+        {
+            if (!Active || !SteamLobby.InLobby || _awaitingSync) return;
+            if (SteamLobby.StillMember())
+            {
+                _dropped = false;
+                return;
+            }
+            if (!_dropped)
+            {
+                _dropped = true;
+                Plugin.Log.LogWarning("Dropped out of the lobby");
+                Notify.Show("Lost the connection to the circle. Trying to get you back...", 5f);
+            }
+            float now = Time.realtimeSinceStartup;
+            if (!SteamUser.BLoggedOn() || now < _nextRejoinTry) return;
+            _nextRejoinTry = now + 10f;
+            SteamLobby.Rejoin();
+        }
+
+        /// <summary>Anyone who's been gone too long loses their seat, and the match carries on without them.</summary>
+        private static void ExpireAway(float now)
+        {
+            if (_away.Count == 0) return;
+            foreach (var kv in _away.Where(kv => now - kv.Value > ReconnectGraceSeconds).ToList())
+            {
+                _away.Remove(kv.Key);
+                _seated.Remove(kv.Key);
+                Plugin.Log.LogInfo($"{SteamLobby.Name(kv.Key)} didn't come back in time");
+                if (Phase != MatchPhase.Over)
+                    Notify.Show($"{SteamLobby.Name(kv.Key)} didn't make it back, so we'll carry on without them.", 5f);
+                _nextHostCheck = 0;
+            }
+        }
+
+        /// <summary>We're back in the lobby of a match we're seated in: ask the host to catch us up.</summary>
+        private static void OnRejoined()
+        {
+            _dropped = false;
+            if (SteamLobby.IsHost)
+            {
+                // Nobody took over while we were gone, so nobody has newer news; just send again what may have been lost.
+                if (Active) ResendMine();
+                return;
+            }
+            _awaitingSync = true;
+            _syncTries = 0;
+            _held.Clear();
+            _heldPhotos.Clear();
+            AskForSync();
+        }
+
+        private static void AskForSync()
+        {
+            if (++_syncTries > SyncTries)
+            {
+                _awaitingSync = false;
+                Plugin.Log.LogWarning("The host never caught us up");
+                Notify.Show("Couldn't catch up with the match, sorry.", 6f);
+                if (!Active) { Rejoin.Clear(); SteamLobby.Leave(); }
+                return;
+            }
+            _syncAskedAt = Time.realtimeSinceStartup;
+            SteamLobby.Send("rejoin");
+        }
+
+        private static void OnJoinFailed(CSteamID lobby, string why)
+        {
+            Rejoin.OnJoinFailed(lobby, why);
+            if (!Active || lobby != SteamLobby.Lobby) return;
+            // The lobby we dropped out of is gone (or won't have us): the match is over for us.
+            Plugin.Log.LogWarning("Couldn't get back into the match: " + why);
+            Notify.Show("Couldn't get back to the circle, so that's the match for you. Sorry!", 6f);
+            Leave();
+            SteamLobby.Leave();
+            UnityEngine.SceneManagement.SceneManager.LoadScene(SceneNames.TitleScreen);
+        }
+
+        /// <summary>The host's catch-up for a player who rejoined: the whole match, sent straight to them, then the photos.</summary>
+        private static void SendSync(CSteamID to)
+        {
+            float now = Time.realtimeSinceStartup;
+            var subs = new JObject();
+            foreach (var kv in Submissions) subs[Key(kv.Key)] = JObject.FromObject(kv.Value);
+            var ballots = new JObject();
+            foreach (var kv in Ballots) ballots[Key(kv.Key)] = Ids(kv.Value);
+            var points = new JObject();
+            foreach (var kv in RoundPoints) points[Key(kv.Key)] = kv.Value;
+            var totals = new JObject();
+            foreach (var kv in Totals) totals[Key(kv.Key)] = kv.Value;
+            var history = new JArray(History.Select(r => new JObject
+            {
+                ["index"] = r.index, ["setter"] = r.setter, ["theme"] = r.theme, ["style"] = r.style, ["dressName"] = r.dressName,
+                ["winner"] = Key(r.winner), ["winnerPoints"] = r.winnerPoints, ["mustHaves"] = new JArray(r.mustHaves),
+            }));
+            Direct.Send(to, "sync", new JObject
+            {
+                ["setterOrder"] = Ids(SetterOrder),
+                ["laps"] = Laps,
+                ["index"] = RoundIndex,
+                ["phase"] = (int)Phase,
+                ["seated"] = Ids(_seated),
+                ["brief"] = CurrentBrief == null ? null : JObject.FromObject(CurrentBrief),
+                ["elapsed"] = CurrentBrief == null ? 0f : now - BriefArrivedAt,
+                ["subs"] = subs,
+                ["voteOrder"] = Ids(VoteOrder),
+                ["ballots"] = ballots,
+                ["voteLeft"] = VoteEndsAt > 0 ? Mathf.Max(1f, VoteEndsAt - now) : 0f,
+                ["points"] = points,
+                ["bonus"] = Ids(RoundBonus),
+                ["totals"] = totals,
+                ["history"] = history,
+            });
+            foreach (var kv in PhotoJpegs) PhotoShare.SendTo(to, RoundIndex, kv.Key, kv.Value);
+            foreach (var r in History.Where(r => r.jpeg != null)) PhotoShare.SendTo(to, r.index, r.winner, r.jpeg);
+        }
+
+        private static void OnDirect(CSteamID sender, string type, JObject p)
+        {
+            if (type != "sync") return;
+            if (!_awaitingSync || sender != SteamLobby.Owner) { Plugin.Log.LogInfo("Ignored a catch-up we didn't ask for"); return; }
+            try { ApplySync(p); }
+            catch (System.Exception e)
+            {
+                Plugin.Log.LogError("Couldn't apply the catch-up: " + e);
+                _awaitingSync = false;
+            }
+        }
+
+        /// <summary>Take on the host's picture of the match, then pick up where we are: sewing, voting or watching.</summary>
+        private static void ApplySync(JObject p)
+        {
+            float now = Time.realtimeSinceStartup;
+            bool wasActive = Active;
+            int oldIndex = RoundIndex;
+            bool sewing = Round.Current != null || _startPending, wasStarted = _roundStarted;
+            var myBrief = _myBrief;
+            var mySubmit = _mySubmit;
+            var myBallot = _myBallot;
+            var myJpeg = PhotoJpegs.GetValueOrDefault(SteamLobby.Me);
+            int savings = wasActive ? Round.Savings : Rejoin.SavedGold(SteamLobby.Lobby);
+            var held = _held.ToList();
+            var heldPhotos = _heldPhotos.ToList();
+
+            ResetState(); // also clears _awaitingSync and the held lists
+            Round.Savings = savings;
+            SetterOrder = p["setterOrder"].Select(Id).ToList();
+            Laps = Mathf.Max(1, (int?)p["laps"] ?? 1);
+            RoundIndex = (int)p["index"];
+            foreach (var id in p["seated"].Select(Id)) _seated.Add(id);
+            _seated.Add(SteamLobby.Me);
+            foreach (var id in SetterOrder.Where(id => _seated.Contains(id) && SteamLobby.Find(id) == null)) _away[id] = now;
+            if (p["brief"] is JObject brief)
+            {
+                CurrentBrief = brief.ToObject<BriefSpec>();
+                CurrentTheme = BriefLoader.OccasionOf(CurrentBrief);
+                CurrentStyle = BriefLoader.ClientOf(CurrentBrief.client)?.PrettyName;
+                BriefArrivedAt = now - ((float?)p["elapsed"] ?? 0f);
+            }
+            foreach (var kv in (JObject)p["subs"]) Submissions[Id(kv.Key)] = kv.Value.ToObject<SubmitNotice>();
+            VoteOrder.AddRange(p["voteOrder"].Select(Id));
+            foreach (var kv in (JObject)p["ballots"]) Ballots[Id(kv.Key)] = kv.Value.Select(Id).ToList();
+            float voteLeft = (float?)p["voteLeft"] ?? 0f;
+            VoteEndsAt = voteLeft > 0 ? now + voteLeft : 0;
+            foreach (var kv in (JObject)p["points"]) RoundPoints[Id(kv.Key)] = (int)kv.Value;
+            foreach (var b in p["bonus"]) RoundBonus.Add(Id(b));
+            foreach (var kv in (JObject)p["totals"]) Totals[Id(kv.Key)] = (int)kv.Value;
+            foreach (var r in p["history"])
+            {
+                var rec = new RoundRecord
+                {
+                    index = (int)r["index"], setter = (string)r["setter"], theme = (string)r["theme"], style = (string)r["style"],
+                    dressName = (string)r["dressName"], winner = Id(r["winner"]), winnerPoints = (int)r["winnerPoints"],
+                };
+                rec.mustHaves.AddRange(r["mustHaves"].Select(m => (string)m));
+                History.Add(rec);
+            }
+            _setterName = SteamLobby.Name(Setter);
+            var phase = (MatchPhase)(int)p["phase"];
+            SetPhase(phase);
+            Plugin.Log.LogInfo($"Caught up: round {RoundIndex + 1}/{RoundCount}, {phase}, {Submissions.Count} dresses in, {Ballots.Count} ballots");
+
+            // Our own round: keep sewing if it's the same one, start it if we missed it, or put it away.
+            bool sameRound = wasActive && oldIndex == RoundIndex;
+            bool handedIn = Submissions.ContainsKey(SteamLobby.Me);
+            bool resendDress = sameRound && phase == MatchPhase.Designing && !handedIn && mySubmit != null;
+            if (phase == MatchPhase.Designing && !handedIn && !resendDress)
+            {
+                if (sameRound && sewing) { _roundStarted = wasStarted; _startPending = Round.Current == null; }
+                else { AbortRound("caught up"); _startPending = true; }
+            }
+            else AbortRound("caught up");
+
+            // Anything we sent while we were away, which the host never got.
+            if (sameRound)
+            {
+                if (phase == MatchPhase.Briefing && IAmSetter && myBrief != null) SteamLobby.Send("brief", myBrief);
+                if (resendDress)
+                {
+                    if (myJpeg != null)
+                    {
+                        var tex = PhotoShare.Decode(myJpeg);
+                        if (tex != null) SetPhoto(SteamLobby.Me, tex);
+                        PhotoJpegs[SteamLobby.Me] = myJpeg;
+                        PhotoShare.SendToOthers(RoundIndex, myJpeg);
+                    }
+                    SteamLobby.Send("submitted", mySubmit);
+                }
+                if (phase == MatchPhase.Voting && !HaveVoted && myBallot != null) SteamLobby.Send("ballot", myBallot);
+            }
+
+            // Windows for where the match is now; the in-game tick opens them once the workshop is up.
+            BriefWindow.Close();
+            if (VoteWindow.IsOpen) VoteWindow.Close();
+            _wantBrief = phase == MatchPhase.Briefing && IAmSetter;
+            _wantVote = phase >= MatchPhase.Voting;
+            LobbyWindow.Close();
+            SteamLobby.SyncPresence();
+            Rejoin.Save();
+            Notify.Show("You're back in the match!", 4f);
+            if (!VersusProfile.Active) VersusProfile.Enter();
+
+            foreach (var (sender, type, msg) in held) Handle(sender, type, msg);
+            foreach (var (owner, round, jpeg) in heldPhotos) OnPhoto(owner, round, jpeg);
+        }
+
+        /// <summary>We kept the lobby while away: send again what we sent this round, in case it was lost.</summary>
+        private static void ResendMine()
+        {
+            if (_myBrief != null && Phase == MatchPhase.Briefing) SteamLobby.Send("brief", _myBrief);
+            if (_mySubmit != null && Phase == MatchPhase.Designing) SteamLobby.Send("submitted", _mySubmit);
+            if (_myBallot != null && Phase == MatchPhase.Voting) SteamLobby.Send("ballot", _myBallot);
         }
 
         /// <summary>
@@ -248,7 +536,7 @@ namespace DressmakerVersus
         /// </summary>
         private static void HostAdvance()
         {
-            if (!SteamLobby.IsHost) return;
+            if (!SteamLobby.IsHost || _dropped || _awaitingSync) return;
             // The host handles its own messages as it sends them, which lands back here: finish this pass
             // first (no skipping the same round twice), then look again.
             if (_advancing) { _again = true; return; }
@@ -289,8 +577,8 @@ namespace DressmakerVersus
                     break;
 
                 case MatchPhase.Briefing:
-                    // The setter left before sending a brief: skip their round rather than wait forever.
-                    if (SteamLobby.Find(Setter) == null) SkipRound();
+                    // The setter left (or didn't come back in time) before sending a brief: skip their round rather than wait forever.
+                    if (!_seated.Contains(Setter)) SkipRound();
                     break;
 
                 case MatchPhase.Designing:
@@ -319,7 +607,7 @@ namespace DressmakerVersus
         /// <summary>Round <paramref name="index"/>, or the next one whose setter is still here; the end if there's none.</summary>
         private static void StartRound(int index)
         {
-            while (index < RoundCount && SteamLobby.Find(SetterOrder[index % SetterOrder.Count]) == null) index++;
+            while (index < RoundCount && !_seated.Contains(SetterOrder[index % SetterOrder.Count])) index++;
             if (index >= RoundCount) SteamLobby.Send("match_over");
             else SteamLobby.Send("round", new JObject { ["index"] = index });
         }
@@ -412,7 +700,8 @@ namespace DressmakerVersus
                 Plugin.Log.LogWarning($"Brief not sent: setter={IAmSetter}, phase={Phase}, round={RoundIndex + 1}/{RoundCount}");
                 return;
             }
-            SteamLobby.Send("brief", new JObject { ["index"] = RoundIndex, ["spec"] = JObject.FromObject(spec) });
+            _myBrief = new JObject { ["index"] = RoundIndex, ["spec"] = JObject.FromObject(spec) };
+            SteamLobby.Send("brief", _myBrief);
         }
 
         // ---------- everyone ----------
@@ -420,7 +709,8 @@ namespace DressmakerVersus
         public static void SendBallot(List<CSteamID> ranking)
         {
             if (Phase != MatchPhase.Voting) return;
-            SteamLobby.Send("ballot", new JObject { ["index"] = RoundIndex, ["ranking"] = Ids(ranking) });
+            _myBallot = new JObject { ["index"] = RoundIndex, ["ranking"] = Ids(ranking) };
+            SteamLobby.Send("ballot", _myBallot);
         }
 
         public static bool HaveVoted => Ballots.ContainsKey(SteamLobby.Me);
@@ -482,7 +772,14 @@ namespace DressmakerVersus
         }
 
         private static void SendEmptySubmission() =>
-            SteamLobby.Send("submitted", new SubmitNotice { round = RoundIndex, name = "", hasDress = false, hasPhoto = false });
+            SendSubmission(new SubmitNotice { round = RoundIndex, name = "", hasDress = false, hasPhoto = false });
+
+        private static void SendSubmission(SubmitNotice n)
+        {
+            _mySubmit = JObject.FromObject(n);
+            SteamLobby.Send("submitted", _mySubmit);
+            Rejoin.Save(); // the piggy bank changed
+        }
 
         /// <summary>Stop a round that can't be handed in any more (the vote started without it, or it stalled).</summary>
         private static void AbortRound(string reason)
@@ -499,6 +796,9 @@ namespace DressmakerVersus
 
         public static void Leave()
         {
+            // Leaving on purpose: say so, so nobody waits for us to come back.
+            if (Active && Phase != MatchPhase.Over && SteamLobby.InLobby && !_dropped) SteamLobby.Send("bye");
+            Rejoin.Clear();
             SetPhase(MatchPhase.None);
             ResetState();
             SteamLobby.SyncPresence();
@@ -518,19 +818,48 @@ namespace DressmakerVersus
             if (SteamLobby.IsHost) HostAdvance();
         }
 
-        /// <summary>Someone left: say so, and let the host move on without them.</summary>
+        /// <summary>
+        /// Someone went or came back. Leaving on purpose (they said "bye") is final; vanishing keeps their seat
+        /// for a while in case their game comes back.
+        /// </summary>
         private static void OnLobbyChanged()
         {
-            if (Active && SteamLobby.InLobby)
+            if (!Active && SteamLobby.InLobby && Rejoin.Attempting == SteamLobby.Lobby && !SteamLobby.Seated(SteamLobby.Lobby).Contains(SteamLobby.Me))
+                Rejoin.Clear(); // that match is over: we're just back in their lobby
+            if (Active && SteamLobby.InLobby && !_dropped && !_awaitingSync && SteamLobby.StillMember())
             {
-                foreach (var id in _seated.Where(id => SteamLobby.Find(id) == null).ToList())
+                float now = Time.realtimeSinceStartup;
+                foreach (var id in SetterOrder.Distinct().Where(id => id != SteamLobby.Me))
                 {
-                    _seated.Remove(id);
-                    Plugin.Log.LogInfo($"{SteamLobby.Name(id)} left the match");
-                    if (Phase != MatchPhase.Over) Notify.Show($"{SteamLobby.Name(id)} left the circle. We'll carry on without them.", 5f);
+                    bool here = SteamLobby.Find(id) != null;
+                    if (here && (_away.Remove(id) | _seated.Add(id)))
+                    {
+                        _byes.Remove(id);
+                        Plugin.Log.LogInfo($"{SteamLobby.Name(id)} is back");
+                        if (Phase != MatchPhase.Over) Notify.Show($"{SteamLobby.Name(id)} is back!", 4f);
+                    }
+                    else if (!here && _seated.Contains(id) && !_away.ContainsKey(id))
+                    {
+                        if (_byes.Contains(id) || Phase == MatchPhase.Over) Drop(id);
+                        else
+                        {
+                            _away[id] = now;
+                            Plugin.Log.LogInfo($"{SteamLobby.Name(id)} dropped out; keeping their seat");
+                            Notify.Show($"{SteamLobby.Name(id)} lost their connection. We'll wait up to {Words.Minutes((int)ReconnectGraceSeconds)} for them to come back.", 6f);
+                        }
+                    }
                 }
             }
             if (SteamLobby.IsHost) HostAdvance();
+        }
+
+        /// <summary>Gone for good: off the table, and the match carries on without them.</summary>
+        private static void Drop(CSteamID id)
+        {
+            _away.Remove(id);
+            if (!_seated.Remove(id)) return;
+            Plugin.Log.LogInfo($"{SteamLobby.Name(id)} left the match");
+            if (Phase != MatchPhase.Over) Notify.Show($"{SteamLobby.Name(id)} left the circle. We'll carry on without them.", 5f);
         }
 
         private static void OnOwnerChanged(CSteamID oldOwner)
@@ -543,6 +872,11 @@ namespace DressmakerVersus
 
         private static void Handle(CSteamID sender, string type, JObject p)
         {
+            if (_awaitingSync && sender != SteamLobby.Me)
+            {
+                if (_held.Count < 64) _held.Add((sender, type, p));
+                return;
+            }
             bool fromHost = sender == SteamLobby.Owner || (sender == _formerHost && _formerHost.IsValid());
             bool thisRound = p != null && p["index"] != null && (int)p["index"] == RoundIndex;
             switch (type)
@@ -552,8 +886,10 @@ namespace DressmakerVersus
                     SetterOrder = p["setterOrder"].Select(Id).ToList();
                     Laps = Mathf.Max(1, (int?)p["laps"] ?? 1);
                     SetPhase(MatchPhase.Loading);
-                    foreach (var id in Present) _seated.Add(id);
-                    SteamLobby.SyncPresence(); // no joining mid-match
+                    foreach (var id in SetterOrder.Where(id => SteamLobby.Find(id) != null)) _seated.Add(id);
+                    SteamLobby.SetSeated(_seated); // only these players can come back in mid-match
+                    SteamLobby.SyncPresence(); // no new joiners mid-match
+                    Rejoin.Save();
                     SteamLobby.SetMemberFlag(SteamLobby.MemberReady, false); // ready again for the next match, from the lobby
                     LobbyWindow.Close();
                     Plugin.Log.LogInfo("Match starting. Setter order: " + string.Join(", ", SetterOrder.Select(SteamLobby.Name)));
@@ -564,6 +900,7 @@ namespace DressmakerVersus
                     AbortRound("new round");
                     RoundIndex = (int)p["index"];
                     ResetRound();
+                    Rejoin.Save();
                     _setterName = SteamLobby.Name(Setter);
                     SetPhase(MatchPhase.Briefing);
                     _wantVote = false;
@@ -697,7 +1034,22 @@ namespace DressmakerVersus
                     VoteWindow.Open(); // now shows the results
                     break;
 
+                case "bye" when sender != SteamLobby.Me && SetterOrder.Contains(sender):
+                    _byes.Add(sender);
+                    if (SteamLobby.Find(sender) == null) Drop(sender);
+                    break;
+
+                case "rejoin" when SteamLobby.IsHost && Active && sender != SteamLobby.Me && SetterOrder.Contains(sender):
+                    _byes.Remove(sender);
+                    _away.Remove(sender);
+                    _seated.Add(sender);
+                    Plugin.Log.LogInfo($"Catching {SteamLobby.Name(sender)} up");
+                    SendSync(sender);
+                    break;
+
                 case "match_over" when fromHost && Active && Phase != MatchPhase.Over:
+                    SteamLobby.SetSeated(new CSteamID[0]); // the match is done: the lobby is open to anyone again
+                    Rejoin.Clear();
                     AbortRound("match over");
                     BriefWindow.Close();
                     SetPhase(MatchPhase.Over);
@@ -747,6 +1099,7 @@ namespace DressmakerVersus
             };
             if (CurrentBrief?.requirements != null) rec.mustHaves.AddRange(CurrentBrief.requirements.Select(BriefLoader.Describe));
             if (Photos.TryGetValue(winner.id, out var photo)) rec.photo = photo; // still shown on this round's results
+            rec.jpeg = PhotoJpegs.GetValueOrDefault(winner.id);
             History.Add(rec);
         }
 
@@ -756,6 +1109,7 @@ namespace DressmakerVersus
         /// <summary>End the match but stay in the lobby, so the same group can play again.</summary>
         public static void ReturnToLobby()
         {
+            SteamLobby.SetSeated(new CSteamID[0]);
             Leave();
             SteamLobby.SetMemberFlag(SteamLobby.MemberReady, false);
             ReturnToLobbyPending = true;
@@ -775,12 +1129,13 @@ namespace DressmakerVersus
                 {
                     var jpeg = PhotoShare.Compress(File.ReadAllBytes(photo), out var tex);
                     SetPhoto(SteamLobby.Me, tex);
+                    PhotoJpegs[SteamLobby.Me] = jpeg;
                     PhotoShare.SendToOthers(RoundIndex, jpeg);
                     Plugin.Log.LogInfo($"Sent dress photo ({jpeg.Length / 1024} KB)");
                 }
                 catch (System.Exception e) { Plugin.Log.LogError("Couldn't share the photo: " + e); }
             }
-            SteamLobby.Send("submitted", new SubmitNotice
+            SendSubmission(new SubmitNotice
             {
                 round = RoundIndex,
                 name = r.dressName,
@@ -793,11 +1148,18 @@ namespace DressmakerVersus
             });
         }
 
-        private static void OnPhoto(CSteamID sender, int round, byte[] jpeg)
+        /// <summary>A dress photo: this round's, or (passed on by the host after we rejoined) an earlier round's winner.</summary>
+        private static void OnPhoto(CSteamID owner, int round, byte[] jpeg)
         {
-            if (round != RoundIndex || !Active) return;
+            if (_awaitingSync) { if (_heldPhotos.Count < 64) _heldPhotos.Add((owner, round, jpeg)); return; }
+            if (!Active || round > RoundIndex) return;
+            var rec = round < RoundIndex ? History.FirstOrDefault(r => r.index == round && r.winner == owner && r.photo == null) : null;
+            if (round < RoundIndex && rec == null) return;
             var tex = PhotoShare.Decode(jpeg);
-            if (tex != null) SetPhoto(sender, tex);
+            if (tex == null) return;
+            if (rec != null) { rec.photo = tex; rec.jpeg = jpeg; return; }
+            SetPhoto(owner, tex);
+            PhotoJpegs[owner] = jpeg;
         }
 
         private static void SetPhoto(CSteamID id, Texture2D tex)
@@ -817,7 +1179,7 @@ namespace DressmakerVersus
         /// <summary>"Lacey", "Lacey and Bo", "Lacey, Bo and Cam", "Lacey, Bo and 2 others".</summary>
         public static string Names(IList<CSteamID> ids)
         {
-            var names = ids.Select(SteamLobby.Name).ToList();
+            var names = ids.Select(id => SteamLobby.Name(id) + (IsAway(id) ? " (reconnecting)" : "")).ToList();
             if (names.Count > 3) return $"{names[0]}, {names[1]} and {names.Count - 2} others";
             return names.Count <= 1 ? names.FirstOrDefault() ?? "" : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
         }

@@ -11,6 +11,8 @@ namespace DressmakerVersus.Net
         public string name;
         /// <summary>Plugin version the lobby host runs; empty until Steam has sent the lobby data.</summary>
         public string version;
+        /// <summary>Who's in the match the lobby is playing; empty when no match is running.</summary>
+        public List<CSteamID> seated;
     }
 
     /// <summary>Friends who are in a Dressmaker lobby right now, and their Steam avatars.</summary>
@@ -38,6 +40,7 @@ namespace DressmakerVersus.Net
                     lobby = lobby,
                     name = SteamFriends.GetFriendPersonaName(id),
                     version = SteamMatchmaking.GetLobbyData(lobby, SteamLobby.DataVersion),
+                    seated = SteamLobby.Seated(lobby),
                 });
             }
             list.Sort((a, b) => string.Compare(a.name, b.name, System.StringComparison.OrdinalIgnoreCase));

@@ -135,6 +135,7 @@ namespace DressmakerVersus
 
         private static string PlayerState(CSteamID id)
         {
+            if (Match.IsAway(id)) return "Reconnecting...";
             if (SteamLobby.Find(id) == null) return "Left";
             switch (Match.Phase)
             {
