@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.0
+
+Everyone in a match needs this version: the brief is sent in a new form, and the lobby offers an update to anyone still on 0.4.0.
+
+**Writing the brief**
+- **Occasion:** pick one from the list, or switch to **In my own words** and type your own. Your words show at the desk, in the sketchbook and on the results.
+- **Client** replaces "In the style of": one entry per character, with a portrait and the styles they're known for. They walk up to the desk with the brief, and the sketchbook reads "Adora's commission". Style targets are now yours to set as must-haves.
+- The brief screen no longer repeats the round in its title, and the sketchbook drops the "Reward: 0" line.
+
+**Sewing and handing in**
+- The shop is fully stocked and works again (unfinished fabrics no longer break it).
+- Handing in can't get stuck any more, and you can type the dress's name.
+- "Sell off the rack" and gifting are hidden in the photo studio during a match.
+- The clock sits in a framed card like the gold counter, with dark text that fits, and no longer covers a sketchbook tab.
+- Clearer gold notices: what the commission paid, and what's in the piggy bank for next round.
+- **Call time** in the match menu, and clearer waiting messages after you hand in or vote.
+
+**Results**
+- Dress photos keep their shape (no more stretching), the best dress's photo shows on the round results, and the results list shows each player's Steam picture.
+- A dress that wasn't handed in counts as meeting 0 of the brief's must-haves (not 0/0).
+
+**Lobby**
+- The Ready button shows a brown ring when you're ready, instead of turning green.
+
 ## 0.4.0
 
 First public release. The mod was called Dressmaker Versus before; installing this updates it in place and carries over your settings and saves.

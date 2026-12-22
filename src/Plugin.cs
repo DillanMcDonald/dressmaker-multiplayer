@@ -14,7 +14,7 @@ namespace DressmakerVersus
     {
         public const string Guid = "dressmaker.multiplayer";
         public const string Name = "Dressmaker Multiplayer";
-        public const string Version = "0.4.0";
+        public const string Version = "0.5.0";
         /// <summary>Before 0.4.0 the mod was "Dressmaker Versus"; its config file and data folder are carried over once.</summary>
         private const string OldGuid = "dressmaker.versus", OldDataFolder = "DressmakerVersus";
 
