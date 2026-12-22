@@ -18,7 +18,12 @@ namespace DressmakerVersus
         public int wallet;   // gold at the start: this round's budget plus anything saved from earlier rounds
         public int timeLimitSeconds;
         public float startTime;
+        public QuestState quest;
         public bool submitting;
+        public bool timedOut;
+        public bool handedIn;
+        public float handInDeadline;   // watchdog: past this the hand-in is forced, whatever the routine is doing
+        public byte[] photo;
         public bool warnedThird;
 
         public float Elapsed => Time.realtimeSinceStartup - startTime;
@@ -99,6 +104,7 @@ namespace DressmakerVersus
             Current = new RoundState
             {
                 questId = quest.id,
+                quest = quest,
                 themeName = quest.questBrief != null ? quest.questBrief.PrettyName : "?",
                 costCap = spec.costCap,
                 wallet = wallet,
@@ -135,7 +141,18 @@ namespace DressmakerVersus
         public static void Tick()
         {
             var r = Current;
-            if (r == null || r.timeLimitSeconds <= 0 || r.submitting) return;
+            if (r == null) return;
+            if (r.submitting)
+            {
+                // Watchdog. Every player waits for this hand-in, so it happens even if the routine stalls or dies.
+                if (!r.handedIn && Time.realtimeSinceStartup > r.handInDeadline)
+                {
+                    Plugin.Log.LogError($"Hand-in: still not done by the deadline (scene {SceneName()}), forcing it.");
+                    HandIn(r, NameDressWindow.Take(), r.photo);
+                }
+                return;
+            }
+            if (r.timeLimitSeconds <= 0) return;
             if (!r.warnedThird && r.Remaining <= r.timeLimitSeconds / 3f && r.Remaining > 0f)
             {
                 r.warnedThird = true;
@@ -148,133 +165,177 @@ namespace DressmakerVersus
 
         /// <summary>
         /// The one way to submit: from the "return dress to client" button (patched) or on timeout.
-        /// Moves to the photo studio first if needed so a photo can be taken.
+        /// Shows the dress in the photo studio (if there's enough of it to photograph), asks for its name,
+        /// then hands it in. The hand-in itself is guaranteed: errors and stalls fall through to <see cref="HandIn"/>.
         /// </summary>
         public static void Submit(bool timedOut)
         {
-            if (Current == null || Current.submitting) return;
-            Current.submitting = true;
-            Plugin.Instance.StartCoroutine(SubmitRoutine(timedOut));
+            var r = Current;
+            if (r == null || r.submitting) return;
+            r.submitting = true;
+            r.timedOut = timedOut;
+            r.handInDeadline = Time.realtimeSinceStartup + RoutineSeconds;
+            Plugin.Log.LogInfo($"Hand-in: {(timedOut ? "time's up" : "handed in")} in {SceneName()}, dress: {DescribeDress(GM.activeDress)}");
+            Plugin.Instance.StartCoroutine(Guarded(SubmitRoutine(r), e =>
+            {
+                Plugin.Log.LogError("Hand-in routine failed, handing in anyway: " + e);
+                HandIn(r, NameDressWindow.Take(), r.photo);
+            }));
         }
 
-        private static IEnumerator SubmitRoutine(bool timedOut)
+        private const float NameGraceSeconds = 20f;       // to name it once time is up
+        private const float NameUntimedSeconds = 120f;    // to name it in a round without a clock
+        private const float PhotoSettleSeconds = 1.2f;    // the dress loads over a few frames and the camera glides into place
+        private const float SettleSeconds = 5f;           // longest wait for the game to allow a scene change (e.g. mid-cut)
+        private const float RoutineSeconds = SettleSeconds * 2 + PhotoSettleSeconds + 3f; // the routine's own waits, plus slack
+
+        private static IEnumerator SubmitRoutine(RoundState r)
         {
-            if (timedOut) Notify.Show("Time's up! Submitting your dress...", 4f);
-            if (GM.activeDress != null && GM.CurrentScene != GameManager.Scene.Photo)
-            {
-                GM.SetScene(GameManager.Scene.Photo);
-                yield return new WaitForSecondsRealtime(1.5f);
-            }
-            if (Current == null) yield break; // aborted meanwhile
+            if (r.timedOut) Notify.Show("Time's up! Submitting your dress...", 4f);
+            CloseGameMenus();
 
-            // Name it, with the time that's left (or a short grace period once time is up).
-            string name = "";
-            if (GM.activeDress != null)
-            {
-                var round = Current;
-                float deadline = Time.realtimeSinceStartup + (timedOut || round.timeLimitSeconds <= 0
-                    ? (timedOut ? NameGraceSeconds : float.PositiveInfinity)
-                    : Mathf.Max(NameGraceSeconds, round.Remaining));
-                NameDressWindow.Open(timedOut, deadline);
-                while (NameDressWindow.IsOpen && Time.realtimeSinceStartup < deadline && Current == round) yield return null;
-                name = NameDressWindow.Take();
-                if (Current != round) yield break;
-            }
-            WriteSubmission(timedOut, name);
-        }
-
-        private const float NameGraceSeconds = 20f;
-
-        private static void WriteSubmission(bool timedOut, string dressName)
-        {
-            var round = Current;
-            var pp = PlayerProgress.Current;
-            var quest = pp.currentQuestState;
             var dress = GM.activeDress;
-            int spent = round.wallet - pp.gold;
-            Savings = Mathf.Max(0, pp.gold);
-
-            var result = new SubmissionResult
+            bool naming = false;
+            float nameDeadline = 0f;
+            if (dress != null && Theme.Ready)
             {
-                theme = round.themeName,
-                costCap = round.wallet,
-                goldSpent = spent,
-                secondsUsed = round.Elapsed,
-                timedOut = timedOut,
-                hasDress = dress != null && quest != null,
-                dressName = Words.Clean(dressName),
-            };
-
-            string dir = Path.Combine(SubmissionsDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-            Directory.CreateDirectory(dir);
-
-            if (result.hasDress)
-            {
-                result.materialCost = dress.state.GetApproximateCost();
-                result.quality = Safe(() => dress.GetQualityScore(quest.TargetMeasurements));
-                result.allObjectivesMet = Safe(() => dress.DoesDressSatisfyCommission(quest));
-                foreach (var req in quest.CompletionRequirements)
-                {
-                    result.objectives.Add(new ObjectiveScore
-                    {
-                        numeric = req.HasNumericScore,
-                        text = Safe(req.GetSketchbookDisplayString) ?? req.GetType().Name,
-                        current = Safe(() => req.GetCurrentScore(dress, quest)),
-                        target = Safe(req.GetTargetScore),
-                        met = Safe(() => req.IsMet(dress, quest)),
-                    });
-                }
-                result.objectivesTotal = result.objectives.Count;
-                result.objectivesMet = result.objectives.Count(o => o.met);
-
-                FileSystem.SaveObjectToJSONFile(dress.state, Path.Combine(dir, "dress.json"));
-                result.hasPhoto = TryCapturePhoto(Path.Combine(dir, "photo.png"));
+                // Name it with the time that's left (or a short grace period once time is up). The window is
+                // modal and pauses the workshop, so it can sit over any scene, including the photo studio.
+                nameDeadline = Time.realtimeSinceStartup + (r.timedOut ? NameGraceSeconds
+                    : r.timeLimitSeconds <= 0 ? NameUntimedSeconds
+                    : Mathf.Max(NameGraceSeconds, r.Remaining));
+                NameDressWindow.Open(r.timedOut, nameDeadline);
+                naming = NameDressWindow.IsOpen;
+                r.handInDeadline = Mathf.Max(r.handInDeadline, nameDeadline + RoutineSeconds);
             }
 
-            File.WriteAllText(Path.Combine(dir, "result.json"), JsonConvert.SerializeObject(result, Formatting.Indented));
-            Plugin.Log.LogInfo($"Submission saved to {dir}: {result.objectivesMet}/{result.objectivesTotal} objectives, " +
-                               $"spent {spent}/{round.wallet}, photo={result.hasPhoto}");
+            // Photo while the name is typed: the studio renders to its own texture, so the window isn't in it.
+            if (CanPhotograph(dress))
+            {
+                yield return WaitForSceneChange(r);
+                if (!Live(r)) yield break;
+                if (ShowInPhotoStudio(r, dress))
+                {
+                    float until = Time.realtimeSinceStartup + PhotoSettleSeconds;
+                    while (Time.realtimeSinceStartup < until && Live(r)) yield return null;
+                    if (!Live(r)) yield break;
+                    r.photo = CapturePhoto();
+                }
+            }
+            else Plugin.Log.LogInfo("Hand-in: nothing on the mannequin yet, so no photo.");
 
-            Cleanup(quest);
-            try { Submitted?.Invoke(result, dir); }
-            catch (Exception e) { Plugin.Log.LogError("Submitted handler failed: " + e); }
-            Notify.Show($"Submitted! {result.objectivesMet}/{result.objectivesTotal} objectives met, spent {spent}/{round.wallet}." + (Savings > 0 ? $" {Savings} gold carries over." : ""), 6f);
+            string name = "";
+            if (naming)
+            {
+                while (NameDressWindow.IsOpen && Time.realtimeSinceStartup < nameDeadline && Live(r)) yield return null;
+                if (!Live(r)) yield break;
+                name = NameDressWindow.Take();
+                Plugin.Log.LogInfo($"Hand-in: named \"{name}\".");
+            }
+
+            // Leaving mid-cut would orphan the game's cutting routine, so let it finish first.
+            yield return WaitForSceneChange(r);
+            if (!Live(r)) yield break;
+            HandIn(r, name, r.photo);
         }
 
-        /// <summary>End the round while the workshop scene is still running.</summary>
-        public static void Abort(string reason)
+        private static bool Live(RoundState r) => Current == r && !r.handedIn;
+
+        private static bool CanChangeScene(GameManager gm) => gm != null && gm.allowSceneChange && !gm.HasPendingUnlocks;
+
+        /// <summary>GameManager.SetScene silently does nothing while a cut is animating or unlocks are pending.</summary>
+        private static IEnumerator WaitForSceneChange(RoundState r)
         {
-            if (Current == null) return;
-            Plugin.Log.LogInfo("Round aborted: " + reason);
-            Cleanup(PlayerProgress.Current.currentQuestState);
+            float until = Time.realtimeSinceStartup + SettleSeconds;
+            while (Live(r) && Time.realtimeSinceStartup < until && !CanChangeScene(GM)) yield return null;
         }
 
-        /// <summary>Drop round state after the workshop scene is gone (back on the title screen).</summary>
-        public static void Forget() => Current = null;
-
-        private static void Cleanup(QuestState quest)
+        /// <summary>Runs a coroutine, reporting an exception instead of dying silently (Unity just logs it and drops the coroutine).</summary>
+        private static IEnumerator Guarded(IEnumerator body, Action<Exception> onError)
         {
-            Current = null;
-            if (SingletonBehaviour<PhotoScene>.HasInstance)
-                SingletonBehaviour<PhotoScene>.Instance.ClearDisplayDress();
-            var gm = GM;
-            if (gm.activeDress != null) gm.ClearDress();
-
-            var pp = PlayerProgress.Current;
-            if (quest != null) pp.activeCommissions.Remove(quest);
-            pp.activeCommissionIndex = pp.activeCommissions.Count == 0 ? -1 : 0;
-            PlayerProgress.Save();
-            gm.SetScene(GameManager.Scene.FrontDesk);
+            while (true)
+            {
+                object step;
+                try
+                {
+                    if (!body.MoveNext()) yield break;
+                    step = body.Current;
+                }
+                catch (Exception e) { onError(e); yield break; }
+                yield return step;
+            }
         }
 
-        private static bool TryCapturePhoto(string path)
+        /// <summary>The pause menu, the Dress-Off menu and the sketchbook's rename box would sit over the hand-in.</summary>
+        private static void CloseGameMenus()
+        {
+            Try("close the pause menu", () => { if (GM.optionsMenu.IsShowing) GM.optionsMenu.Hide(immediate: true); });
+            Try("close the match menu", () => { if (MatchMenu.IsOpen) MatchMenu.Close(); });
+            Try("close the rename box", () => { if (Sketchbook.ShowingRename) GM.Sketchbook.RenameOldDressShow(false); });
+        }
+
+        /// <summary>
+        /// Enough of a dress to photograph: patterns picked and something on the mannequin. The game itself only goes to the
+        /// studio with a finished dress (or the mannequin's own photo button), and loading a dress without its patterns throws.
+        /// </summary>
+        private static bool CanPhotograph(Dress dress)
         {
             try
             {
-                if (!SingletonBehaviour<PhotoScene>.HasInstance || GM.CurrentScene != GameManager.Scene.Photo) return false;
+                var s = dress != null ? dress.state : null;
+                if (s == null || s.bodiceDefinition == null || s.skirtDefinition == null || s.panelStates == null) return false;
+                return s.finished || s.panelStates.Any(p => p != null && p.placedOnMannequin);
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Hand-in: couldn't check the dress: " + e.Message); return false; }
+        }
 
-                var capture = Traverse.Create(SingletonBehaviour<PhotoScene>.Instance).Field("_capture").GetValue<ScreenshotCapture>();
-                if (capture == null) return false;
+        /// <summary>Put the dress on the studio mannequin and switch to the studio, the way MannequinScene.FinishDress does.</summary>
+        private static bool ShowInPhotoStudio(RoundState r, Dress dress)
+        {
+            try
+            {
+                if (!SingletonBehaviour<PhotoScene>.HasInstance) return false;
+                var studio = SingletonBehaviour<PhotoScene>.Instance;
+                var t = Traverse.Create(studio);
+                bool shown = GM.CurrentScene == GameManager.Scene.Photo && t.Field("_isActiveDress").GetValue<bool>()
+                             && t.Field("_displayDress").GetValue<Dress>() != null;
+                if (!shown)
+                {
+                    studio.LoadDress(dress.state, r.quest ?? PlayerProgress.Current.currentQuestState);
+                    studio.SetActiveDressMode(isActive: true);
+                }
+                // Also when already there: entering resets the studio's own dialogs (photo preview, "not finished?" prompt).
+                GM.SetScene(GameManager.Scene.Photo);
+                if (GM.CurrentScene != GameManager.Scene.Photo)
+                {
+                    Plugin.Log.LogWarning($"Hand-in: the game refused the photo studio (allowSceneChange={GM.allowSceneChange}, " +
+                                          $"pendingUnlocks={GM.HasPendingUnlocks}), so no photo.");
+                    return false;
+                }
+                Plugin.Log.LogInfo("Hand-in: dress is in the photo studio.");
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Hand-in: couldn't show the dress in the photo studio: " + e);
+                return false;
+            }
+        }
+
+        /// <summary>PNG from the studio camera, like PhotoScene.CapturePhoto but without its preview UI.</summary>
+        private static byte[] CapturePhoto()
+        {
+            Dress shown = null;
+            try
+            {
+                if (!SingletonBehaviour<PhotoScene>.HasInstance || GM.CurrentScene != GameManager.Scene.Photo) return null;
+                var t = Traverse.Create(SingletonBehaviour<PhotoScene>.Instance);
+                var capture = t.Field("_capture").GetValue<ScreenshotCapture>();
+                shown = t.Field("_displayDress").GetValue<Dress>();
+                if (capture == null || shown == null) { Plugin.Log.LogWarning("Hand-in: studio not ready, so no photo."); return null; }
+
+                // Accessories are drawn by a batcher that the game only switches on for the shot.
+                if (shown.AccessoryBatcher != null) shown.AccessoryBatcher.SetRenderersEnabled(enabled: true);
                 capture.CaptureScreenshot();
                 var rt = capture.GetPreviewRenderTexture();
 
@@ -285,21 +346,171 @@ namespace DressmakerVersus
                 tex.Apply();
                 RenderTexture.active = prev;
 
-                File.WriteAllBytes(path, tex.EncodeToPNG());
+                var png = tex.EncodeToPNG();
                 UnityEngine.Object.Destroy(tex);
-                return true;
+                Plugin.Log.LogInfo($"Hand-in: photo taken ({png.Length / 1024} KB).");
+                return png;
             }
             catch (Exception e)
             {
-                Plugin.Log.LogWarning("Photo capture failed: " + e);
-                return false;
+                Plugin.Log.LogWarning("Hand-in: photo capture failed: " + e);
+                return null;
+            }
+            finally
+            {
+                if (shown != null && shown.AccessoryBatcher != null)
+                    Try("hide the accessory batch", () => shown.AccessoryBatcher.SetRenderersEnabled(enabled: false));
             }
         }
 
-        private static T Safe<T>(Func<T> f)
+        /// <summary>
+        /// Score, save and hand in, then tidy the workshop. Runs once per round, from the routine, its error handler or
+        /// the watchdog. Every step is guarded on its own: whatever fails, Submitted is raised so the match goes on.
+        /// </summary>
+        private static void HandIn(RoundState round, string dressName, byte[] photo)
+        {
+            if (round == null || round.handedIn || Current != round) return;
+            round.handedIn = true;
+
+            var result = new SubmissionResult
+            {
+                theme = round.themeName,
+                costCap = round.wallet,
+                secondsUsed = round.Elapsed,
+                timedOut = round.timedOut,
+                dressName = Words.Clean(dressName),
+            };
+            string dir = Path.Combine(SubmissionsDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+
+            Try("score the dress", () =>
+            {
+                var pp = PlayerProgress.Current;
+                result.goldSpent = round.wallet - pp.gold;
+                Savings = Mathf.Max(0, pp.gold);
+
+                var quest = round.quest ?? pp.currentQuestState;
+                var dress = GM.activeDress;
+                result.hasDress = dress != null && dress.state != null && quest != null;
+                if (!result.hasDress) return;
+
+                // GetApproximateCost throws on panels that haven't been cut yet (no fabric): DressState.GetFabricCost.
+                result.materialCost = Safe(dress.state.GetApproximateCost, dress.state.GetAccessoryCost);
+                result.quality = Safe(() => dress.GetQualityScore(quest.TargetMeasurements));
+                result.allObjectivesMet = Safe(() => dress.DoesDressSatisfyCommission(quest));
+                foreach (var req in Safe(() => quest.CompletionRequirements.ToList()) ?? new List<QuestRequirement>())
+                {
+                    if (req == null) continue;
+                    result.objectives.Add(new ObjectiveScore
+                    {
+                        numeric = Safe(() => req.HasNumericScore),
+                        text = Safe(req.GetSketchbookDisplayString) ?? req.GetType().Name,
+                        current = Safe(() => req.GetCurrentScore(dress, quest)),
+                        target = Safe(req.GetTargetScore),
+                        met = Safe(() => req.IsMet(dress, quest)),
+                    });
+                }
+                result.objectivesTotal = result.objectives.Count;
+                result.objectivesMet = result.objectives.Count(o => o.met);
+            });
+
+            Try("create the submission folder", () => Directory.CreateDirectory(dir));
+            if (result.hasDress)
+                Try("save dress.json", () => FileSystem.SaveObjectToJSONFile(GM.activeDress.state, Path.Combine(dir, "dress.json")));
+            if (photo != null)
+                Try("save photo.png", () => { File.WriteAllBytes(Path.Combine(dir, "photo.png"), photo); result.hasPhoto = true; });
+            Try("save result.json", () => File.WriteAllText(Path.Combine(dir, "result.json"), JsonConvert.SerializeObject(result, Formatting.Indented)));
+            Plugin.Log.LogInfo($"Submission saved to {dir}: {result.objectivesMet}/{result.objectivesTotal} objectives, " +
+                               $"spent {result.goldSpent}/{round.wallet}, photo={result.hasPhoto}, name=\"{result.dressName}\"");
+
+            Cleanup(round);
+            try { Submitted?.Invoke(result, dir); }
+            catch (Exception e) { Plugin.Log.LogError("Submitted handler failed: " + e); }
+            Notify.Show($"Submitted! {result.objectivesMet}/{result.objectivesTotal} objectives met, spent {result.goldSpent}/{round.wallet}." +
+                        (Savings > 0 ? $" {Savings} gold carries over." : ""), 6f);
+        }
+
+        /// <summary>End the round while the workshop scene is still running.</summary>
+        public static void Abort(string reason)
+        {
+            var r = Current;
+            if (r == null) return;
+            Plugin.Log.LogInfo("Round aborted: " + reason);
+            r.handedIn = true; // stops a hand-in that's under way
+            Cleanup(r);
+        }
+
+        /// <summary>Drop round state after the workshop scene is gone (back on the title screen).</summary>
+        public static void Forget()
+        {
+            if (Current != null) Current.handedIn = true;
+            Current = null;
+            NameDressWindow.Take();
+        }
+
+        /// <summary>Take the commission off the books and go back to the front desk, like the game's own hand-in.</summary>
+        private static void Cleanup(RoundState round)
+        {
+            Current = null;
+            NameDressWindow.Take();
+            var gm = GM;
+            Try("clear the studio dress", () =>
+            {
+                if (SingletonBehaviour<PhotoScene>.HasInstance) SingletonBehaviour<PhotoScene>.Instance.ClearDisplayDress();
+            });
+            Try("clear the dress", () => { if (gm.activeDress != null) gm.ClearDress(); });
+            Try("remove the commission", () =>
+            {
+                var pp = PlayerProgress.Current;
+                var quest = round?.quest ?? pp.currentQuestState;
+                if (quest != null) pp.activeCommissions.Remove(quest);
+                pp.activeCommissionIndex = pp.activeCommissions.Count == 0 ? -1 : 0;
+                PlayerProgress.Save(); // the versus profile: VersusProfile has swapped the save slot
+            });
+            Try("go to the front desk", () =>
+            {
+                CloseGameMenus();
+                gm.SetScene(GameManager.Scene.FrontDesk);
+                if (gm.CurrentScene == GameManager.Scene.FrontDesk) return;
+                // Refused (a cut still animating, or unlocks pending). The dress is gone now, so there's nothing left to protect.
+                Plugin.Log.LogWarning($"Hand-in: front desk refused (allowSceneChange={gm.allowSceneChange}, pendingUnlocks={gm.HasPendingUnlocks}), forcing it.");
+                gm.allowSceneChange = true;
+                gm.SetScene(GameManager.Scene.FrontDesk);
+                if (gm.CurrentScene != GameManager.Scene.FrontDesk) Plugin.Log.LogError("Hand-in: still not at the front desk.");
+            });
+        }
+
+        private static string SceneName() => GM != null ? GM.CurrentScene.ToString() : "?";
+
+        private static string DescribeDress(Dress dress)
+        {
+            try
+            {
+                if (dress == null) return "none";
+                var s = dress.state;
+                if (s == null) return "no state";
+                if (s.bodiceDefinition == null) return "sketch only";
+                var p = s.panelStates ?? new List<PanelState>();
+                return $"{p.Count} panels, {p.Count(x => x.hasBeenCut)} cut, {p.Count(x => x.placedOnMannequin)} on the mannequin, " +
+                       $"sewn={s.sewingComplete}, finished={s.finished}";
+            }
+            catch (Exception e) { return "unreadable (" + e.Message + ")"; }
+        }
+
+        private static void Try(string what, Action a)
+        {
+            try { a(); }
+            catch (Exception e) { Plugin.Log.LogError($"Hand-in: couldn't {what}: {e}"); }
+        }
+
+        private static T Safe<T>(Func<T> f, Func<T> fallback = null)
         {
             try { return f(); }
-            catch (Exception e) { Plugin.Log.LogWarning("Score read failed: " + e.Message); return default; }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Score read failed: " + e.Message);
+                if (fallback == null) return default;
+                try { return fallback(); } catch { return default; }
+            }
         }
     }
 }
