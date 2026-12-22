@@ -67,6 +67,7 @@ namespace DressmakerVersus
         public static IEnumerable<CSteamID> Present => SetterOrder.Where(id => SteamLobby.Find(id) != null);
 
         private static BriefSpec _pendingBrief;
+        private static CSteamID _lastOwner = CSteamID.Nil;
         private static string _setterName = "";
 
         public static void Hook()
@@ -137,12 +138,33 @@ namespace DressmakerVersus
         /// <summary>Someone loaded, left or changed state: the host checks whether the match can move on.</summary>
         private static void OnMembersChanged()
         {
+            // Host left and Steam handed the lobby to us: rebuild the results so the "Next round" button shows.
+            if (SteamLobby.Owner != _lastOwner)
+            {
+                bool promoted = _lastOwner.IsValid() && SteamLobby.IsHost && Active;
+                _lastOwner = SteamLobby.Owner;
+                if (promoted)
+                {
+                    Notify.Show("The host left, so you're hosting now.", 5f);
+                    if (Phase == MatchPhase.Results && VoteWindow.IsOpen) VoteWindow.Open();
+                }
+            }
             if (!SteamLobby.IsHost) return;
             switch (Phase)
             {
                 case MatchPhase.Loading:
                     if (SetterOrder.All(id => SteamLobby.Find(id)?.inGame == true))
                         SteamLobby.Send("round", new JObject { ["index"] = 0 });
+                    break;
+                case MatchPhase.Briefing:
+                    // The setter left before sending a brief: skip their round rather than wait forever.
+                    if (SteamLobby.Find(Setter) == null)
+                    {
+                        Plugin.Log.LogInfo($"Setter {_setterName} left during the brief; skipping round {RoundIndex + 1}");
+                        SteamLobby.Send("round_skipped", new JObject { ["index"] = RoundIndex });
+                        if (RoundIndex + 1 >= RoundCount) SteamLobby.Send("match_over");
+                        else SteamLobby.Send("round", new JObject { ["index"] = RoundIndex + 1 });
+                    }
                     break;
                 case MatchPhase.Designing: HostTryStartVote(); break;
                 case MatchPhase.Voting: HostTryTally(); break;
@@ -270,6 +292,7 @@ namespace DressmakerVersus
                             : $"Round {RoundIndex + 1}: {_setterName} is setting the brief. Thread your needles...", 5f);
                         if (IAmSetter) BriefWindow.Open();
                     });
+                    if (SteamLobby.IsHost) OnMembersChanged(); // this round's setter may already be gone
                     break;
 
                 case "brief" when sender == Setter && Phase == MatchPhase.Briefing && thisRound:
@@ -320,6 +343,11 @@ namespace DressmakerVersus
                     Phase = MatchPhase.Results;
                     RecordRound();
                     VoteWindow.Open(); // now shows the results
+                    break;
+
+                case "round_skipped" when fromHost && thisRound:
+                    BriefWindow.Close();
+                    Notify.Show($"{_setterName} left the circle, so their round is skipped.", 5f);
                     break;
 
                 case "match_over" when fromHost:

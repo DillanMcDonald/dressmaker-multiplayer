@@ -32,7 +32,7 @@ namespace DressmakerVersus
             DataDir = Path.Combine(Paths.BepInExRootPath, "DressmakerVersus");
             Directory.CreateDirectory(DataDir);
 
-            _minPlayers = Config.Bind("Multiplayer", "MinPlayers", 3,
+            _minPlayers = Config.Bind("Multiplayer", "MinPlayers", 2,
                 "Minimum players to launch. Lower only for testing.");
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
