@@ -10,7 +10,9 @@ Each round one player is the judge and writes the brief (theme, a character's st
 - [x] Rounds built on the game's own commission system: objectives show in the sketchbook, cost cap enforced as a gold wallet
 - [x] Submission capture: dress JSON, photo, objective scores
 - [x] Title screen **Multiplayer** button, Steam friends-only lobby, invites, ready-up, host settings, launch
+- [x] "Invite to Game" / "Join Game" in the Steam friends list while you're in a lobby
 - [x] Judge brief editor, random judge rotation, designers start automatically
+- [x] Menus built from the game's own UI pieces (title-screen panel, buttons, option rows), so they match the main menu
 - [ ] Sending dresses/photos to the judge (Steam P2P)
 - [ ] Anonymous ranking screen, scoring, final podium
 

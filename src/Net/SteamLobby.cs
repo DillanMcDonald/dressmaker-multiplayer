@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -29,7 +29,7 @@ namespace DressmakerVersus.Net
 
     /// <summary>
     /// Thin wrapper over Steam lobbies. Lobby data carries the settings and mod version;
-    /// member data carries ready/in-game flags; lobby chat carries small JSON control messages (≤4 KB).
+    /// member data carries ready/in-game flags; lobby chat carries small JSON control messages (â‰¤4 KB).
     /// Member state is cached and rebuilt from Steam callbacks, so UI and match code never poll Steam per frame.
     /// </summary>
     internal static class SteamLobby
@@ -61,6 +61,7 @@ namespace DressmakerVersus.Net
         private static CallResult<LobbyCreated_t> _created;
         private static Callback<LobbyEnter_t> _enterCb;
         private static Callback<GameLobbyJoinRequested_t> _joinRequestCb;
+        private static Callback<GameRichPresenceJoinRequested_t> _presenceJoinCb;
         private static Callback<LobbyChatMsg_t> _chatCb;
         private static Callback<LobbyChatUpdate_t> _chatUpdateCb;
         private static Callback<LobbyDataUpdate_t> _dataCb;
@@ -74,15 +75,34 @@ namespace DressmakerVersus.Net
             _created = CallResult<LobbyCreated_t>.Create(OnCreated);
             _enterCb = Callback<LobbyEnter_t>.Create(OnEnter);
             _joinRequestCb = Callback<GameLobbyJoinRequested_t>.Create(r => RequestJoin(r.m_steamIDLobby));
+            // "Join Game" from the friends list, driven by our rich presence "connect" string.
+            _presenceJoinCb = Callback<GameRichPresenceJoinRequested_t>.Create(r => ParseConnect(r.m_rgchConnect?.Split(' ')));
             _chatCb = Callback<LobbyChatMsg_t>.Create(OnChat);
             _chatUpdateCb = Callback<LobbyChatUpdate_t>.Create(_ => Refresh());
             _dataCb = Callback<LobbyDataUpdate_t>.Create(OnData);
 
             // Launched from a Steam invite while the game was closed: "+connect_lobby <id>"
-            var args = Environment.GetCommandLineArgs();
+            ParseConnect(Environment.GetCommandLineArgs());
+        }
+
+        private static void ParseConnect(string[] args)
+        {
+            if (args == null) return;
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "+connect_lobby" && ulong.TryParse(args[i + 1], out var id))
                     RequestJoin(new CSteamID(id));
+        }
+
+        /// <summary>
+        /// Rich presence "connect" is what makes Steam show "Invite to Game" / "Join Game" in the friends list.
+        /// Advertised while the lobby is open to new players; cleared once a match starts or we leave.
+        /// </summary>
+        public static void SetJoinable(bool joinable)
+        {
+            if (!InLobby) return;
+            if (IsHost) SteamMatchmaking.SetLobbyJoinable(Lobby, joinable);
+            if (joinable) SteamFriends.SetRichPresence("connect", "+connect_lobby " + Lobby.m_SteamID);
+            else SteamFriends.SetRichPresence("connect", null);
         }
 
         /// <summary>Invite accepted. Joins now on the title screen; otherwise waits until the player gets there.</summary>
@@ -116,6 +136,7 @@ namespace DressmakerVersus.Net
         public static void Leave()
         {
             if (InLobby) SteamMatchmaking.LeaveLobby(Lobby);
+            if (Ready) SteamFriends.ClearRichPresence();
             Lobby = CSteamID.Nil;
             Status = "";
             Refresh();
@@ -217,6 +238,7 @@ namespace DressmakerVersus.Net
 
             Lobby = id;
             Status = "";
+            SteamFriends.SetRichPresence("connect", "+connect_lobby " + id.m_SteamID);
             ReadSettings();
             SetMemberFlag(MemberReady, false);
             SetMemberFlag(MemberInGame, false);

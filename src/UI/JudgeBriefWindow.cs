@@ -1,8 +1,10 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using DressmakerVersus.Net;
 using Framework;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace DressmakerVersus
 {
@@ -11,6 +13,8 @@ namespace DressmakerVersus
     {
         public static bool IsOpen { get; private set; }
 
+        private const int MaxObjectives = 8;
+
         private static List<QuestBrief> _themes;
         private static List<QuestDefinition> _styles;
         private static List<ItemTag> _tags;
@@ -18,9 +22,12 @@ namespace DressmakerVersus
         private static int _theme, _style = -1, _tag, _tagMin = 50, _quality;
         private static int _cost, _minutes, _preset;
         private static readonly List<RequirementSpec> _objectives = new List<RequirementSpec>();
-        private static readonly List<string> _objectiveText = new List<string>(); // cached BriefLoader.Describe
-        private static Vector2 _scroll;
-        private static bool _minimized;
+        private static bool _objectivesDirty;
+
+        private static Canvas _canvas;
+        private static GameObject _full, _mini;
+        private static RectTransform _panel, _objectiveList;
+        private static Cycler _themeRow, _styleRow, _qualityRow, _costRow, _timeRow, _tagRow, _tagMinRow;
 
         public static void Open()
         {
@@ -33,11 +40,16 @@ namespace DressmakerVersus
             _cost = s.costCap;
             _minutes = s.timeLimitMinutes;
             Randomize();
-            _minimized = false;
             IsOpen = true;
+            Build();
         }
 
-        public static void Close() => IsOpen = false;
+        public static void Close()
+        {
+            IsOpen = false;
+            if (_canvas != null) Object.Destroy(_canvas.gameObject);
+            _canvas = null;
+        }
 
         private static void Randomize()
         {
@@ -47,20 +59,15 @@ namespace DressmakerVersus
             _style = -1;
             _quality = (int)(r.requirements.FirstOrDefault(o => o.type == "Quality")?.min ?? 0);
             _objectives.Clear();
-            _objectiveText.Clear();
-            foreach (var o in r.requirements.Where(o => o.type != "Quality")) AddObjective(o);
+            _objectives.AddRange(r.requirements.Where(o => o.type != "Quality"));
+            _objectivesDirty = true;
         }
 
         private static void AddObjective(RequirementSpec o)
         {
+            if (_objectives.Count >= MaxObjectives) { Notify.Show($"That's plenty: at most {MaxObjectives} objectives."); return; }
             _objectives.Add(o);
-            _objectiveText.Add(BriefLoader.Describe(o));
-        }
-
-        private static void RemoveObjective(int i)
-        {
-            _objectives.RemoveAt(i);
-            _objectiveText.RemoveAt(i);
+            _objectivesDirty = true;
         }
 
         private static void AddRandomExtra()
@@ -93,63 +100,118 @@ namespace DressmakerVersus
             };
         }
 
-        public static void Draw()
+        private static int Wrap(int i, int dir, int count, bool allowNone = false)
         {
-            if (!IsOpen) return;
-            if (_minimized)
-            {
-                if (GUI.Button(new Rect(Gui.VW - 260, 60, 240, 44), "Open judge brief", Gui.Button)) _minimized = false;
-                return;
-            }
+            int lo = allowNone ? -1 : 0, span = count - lo;
+            return (i - lo + dir + span) % span + lo;
+        }
 
-            GUILayout.BeginArea(Gui.Centered(720, 820), Gui.Window);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"You're the judge: round {Match.RoundIndex + 1}", Gui.Title);
-            if (GUILayout.Button("_", Gui.Button, GUILayout.Width(40))) _minimized = true;
-            GUILayout.EndHorizontal();
-            GUILayout.Label("Set the brief. Designers see the theme, style and objectives in their sketchbook.", Gui.Small);
+        private static void Build()
+        {
+            if (!Theme.Ready) { Plugin.Log.LogError("Judge menu: theme not captured."); return; }
+            if (_canvas != null) Object.Destroy(_canvas.gameObject);
+            _canvas = Theme.Canvas("DressmakerVersus.JudgeBrief", 90);
 
-            _scroll = GUILayout.BeginScrollView(_scroll);
+            _full = new GameObject("Full", typeof(RectTransform));
+            _full.transform.SetParent(_canvas.transform, false);
+            Theme.Stretch((RectTransform)_full.transform);
+            Theme.Backdrop(_full.transform, 0.55f);
+            _panel = Theme.Panel(_full.transform, "You're the judge", new Vector2(1560, 860));
+            _panel.anchoredPosition = new Vector2(0, -40); // clear of the status bar
 
-            _theme = Gui.Cycle("Theme", _theme, _themes.Count, i => _themeLabels[i]);
-            Gui.EndRow();
-            _style = Gui.Cycle("Style", _style, _styles.Count, i => i < 0 ? "(none)" : _styleLabels[i], allowNone: true);
-            Gui.EndRow();
-            _quality = Gui.Stepper("Minimum quality", _quality, 5, 0, 100, true, _quality == 0 ? "None" : _quality.ToString());
+            var body = Theme.Column(_panel, -1, 14);
+            Theme.Text(body, "Write the brief. Designers see the theme, style and objectives in their sketchbook, but not who set it.",
+                26, body: true, align: TextAlignmentOptions.Center).color = Theme.ButtonInk;
 
-            GUILayout.Space(6);
-            GUILayout.Label("Objectives", Gui.Label);
+            var columns = Theme.Row(body, 32, TextAnchor.UpperCenter);
+            Theme.Size(columns, -1, -1, 1, 1);
+
+            // Left: the look and the limits
+            var left = Theme.Column(columns, 720, 10);
+            Theme.Text(left, "The look", 36);
+            var look = Theme.Group(left, 4);
+            _themeRow = Theme.Cycle(look, "Theme", () => _theme = Wrap(_theme, -1, _themes.Count), () => _theme = Wrap(_theme, +1, _themes.Count), 180);
+            _styleRow = Theme.Cycle(look, "Style", () => _style = Wrap(_style, -1, _styles.Count, true), () => _style = Wrap(_style, +1, _styles.Count, true), 180, 84);
+            _qualityRow = Theme.Cycle(look, "Min. quality", () => _quality = Mathf.Max(0, _quality - 5), () => _quality = Mathf.Min(100, _quality + 5), 180);
+            Theme.Text(left, "Limits", 36);
+            var limits = Theme.Group(left, 4);
+            _costRow = Theme.Cycle(limits, "Cost cap", () => _cost = Steps.Cost(_cost, -1), () => _cost = Steps.Cost(_cost, +1), 180);
+            _timeRow = Theme.Cycle(limits, "Time limit", () => _minutes = Steps.Minutes(_minutes, -1), () => _minutes = Steps.Minutes(_minutes, +1), 180);
+            bool canChange = SteamLobby.Settings.judgeCanChange;
+            _costRow.Editable = _timeRow.Editable = canChange;
+            if (!canChange) Theme.Text(left, "The host fixed cost and time for every round.", 22, body: true).color = Theme.ButtonInk;
+
+            // Right: objectives
+            var right = Theme.Column(columns, -1, 10);
+            Theme.Text(right, "Objectives", 36);
+            _objectiveList = Theme.Group(right, 2);
+            Theme.Size(_objectiveList, -1, -1, 1, 1);
+            var add = Theme.Group(right, 4);
+            _tagRow = Theme.Cycle(add, "Style tag", () => _tag = Wrap(_tag, -1, _tags.Count), () => _tag = Wrap(_tag, +1, _tags.Count), 200);
+            _tagMinRow = Theme.Cycle(add, "At least", () => _tagMin = Mathf.Max(10, _tagMin - 5), () => _tagMin = Mathf.Min(150, _tagMin + 5), 200);
+            var addRow = Theme.Row(add, 12);
+            Theme.Button(addRow, "Add tag", () => AddObjective(new RequirementSpec { type = "Tag", tag = _tags[_tag].name, min = _tagMin }), 200, 56, 26);
+            Theme.Button(addRow, "Add random", AddRandomExtra, 220, 56, 26);
+            Theme.Button(addRow, "Randomize all", Randomize, 230, 56, 26);
+            _objectivesDirty = true;
+
+            // Footer
+            var foot = Theme.Row(body, 24);
+            Theme.Button(foot, "Hide", () => SetMinimized(true), 200, 64, 28);
+            Theme.Spacer(foot, 1, 0);
+            Theme.Button(foot, "Send brief to designers", SendBrief, 460, 76, 36);
+
+            // Minimized: a single button under the status bar
+            var miniButton = Theme.Button(_canvas.transform, "Judge brief", () => SetMinimized(false), 260, 60, 28);
+            var rt = (RectTransform)miniButton.transform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 1);
+            rt.anchoredPosition = new Vector2(0, -80);
+            rt.sizeDelta = new Vector2(260, 60);
+            _mini = miniButton.gameObject;
+            SetMinimized(false);
+        }
+
+        private static void SetMinimized(bool minimized)
+        {
+            _full.SetActive(!minimized);
+            _mini.SetActive(minimized);
+        }
+
+        public static void Update()
+        {
+            if (!IsOpen || _canvas == null) return;
+            if (!_full.activeSelf) return;
+
+            Theme.SetTitle(_panel, $"Round {Match.RoundIndex + 1}: you're the judge");
+            _themeRow.Set(_themeLabels[_theme]);
+            _styleRow.Set(_style < 0 ? "Any (no character style)" : _styleLabels[_style]);
+            _qualityRow.Set(_quality == 0 ? "None" : _quality.ToString());
+            _costRow.Set(_cost + " gold");
+            _timeRow.Set(Steps.MinutesLabel(_minutes));
+            _tagRow.Set(_tags[_tag].name);
+            _tagMinRow.Set(_tagMin.ToString());
+            if (_objectivesDirty) RebuildObjectives();
+        }
+
+        private static void RebuildObjectives()
+        {
+            _objectivesDirty = false;
+            foreach (Transform c in _objectiveList) Object.Destroy(c.gameObject);
+            if (_objectives.Count == 0)
+                Theme.Text(_objectiveList, "No objectives: designers only have to follow the theme.", 26, body: true).color = Theme.ButtonInk;
             for (int i = 0; i < _objectives.Count; i++)
             {
-                GUILayout.BeginHorizontal(Gui.Row);
-                GUILayout.Label(_objectiveText[i], Gui.Label);
-                if (GUILayout.Button("x", Gui.Button, GUILayout.Width(36))) { RemoveObjective(i); i--; }
-                GUILayout.EndHorizontal();
+                int index = i;
+                var row = Theme.Row(_objectiveList, 10);
+                Theme.Size(row, -1, 52);
+                var text = Theme.Text(row, BriefLoader.Describe(_objectives[i]), 28);
+                text.enableAutoSizing = true;
+                text.fontSizeMin = 18;
+                text.fontSizeMax = 28;
+                Theme.Size(text, -1, 52, 1);
+                Theme.Button(row, "Remove", () => { _objectives.RemoveAt(index); _objectivesDirty = true; }, 140, 46, 22);
             }
-
-            // Add a style tag objective
-            _tag = Gui.Cycle(null, _tag, _tags.Count, i => _tags[i].name);
-            GUILayout.Label($"at least {_tagMin}", Gui.Label, GUILayout.Width(110));
-            _tagMin = Mathf.RoundToInt(GUILayout.HorizontalSlider(_tagMin, 10, 150, GUILayout.Width(120)) / 5f) * 5;
-            if (GUILayout.Button("Add tag", Gui.Button))
-                AddObjective(new RequirementSpec { type = "Tag", tag = _tags[_tag].name, min = _tagMin });
-            Gui.EndRow();
-
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Add random objective", Gui.Button)) AddRandomExtra();
-            if (GUILayout.Button("Randomize everything", Gui.Button)) Randomize();
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(6);
-            bool canChange = SteamLobby.Settings.judgeCanChange;
-            _cost = Gui.CostStepper(_cost, canChange);
-            _minutes = Gui.MinutesStepper(_minutes, canChange);
-
-            GUILayout.EndScrollView();
-
-            GUILayout.Space(8);
-            if (GUILayout.Button("Send brief to designers", Gui.BigButton)) SendBrief();
-            GUILayout.EndArea();
+            Theme.Spacer(_objectiveList, 0, 1);
         }
 
         private static void SendBrief()

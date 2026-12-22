@@ -4,7 +4,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>DressmakerVersus</AssemblyName>
     <RootNamespace>DressmakerVersus</RootNamespace>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -25,7 +25,6 @@
     <Reference Include="com.rlabrecque.steamworks.net" HintPath="$(RefDir)\com.rlabrecque.steamworks.net.dll" Private="false" />
     <Reference Include="UnityEngine" HintPath="$(RefDir)\UnityEngine.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(RefDir)\UnityEngine.CoreModule.dll" Private="false" />
-    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(RefDir)\UnityEngine.IMGUIModule.dll" Private="false" />
     <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(RefDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(RefDir)\UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(RefDir)\UnityEngine.TextRenderingModule.dll" Private="false" />

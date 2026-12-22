@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Linq;
 using TMPro;
 using UnityEngine;
@@ -13,6 +13,7 @@ namespace DressmakerVersus
         {
             yield return null;
             yield return null;
+            Theme.Capture();
 
             var buttons = Object.FindObjectsByType<Button>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
             var play = buttons.FirstOrDefault(b => Calls(b, "Play"));

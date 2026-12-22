@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -14,7 +14,7 @@ namespace DressmakerVersus
     {
         public const string Guid = "dressmaker.versus";
         public const string Name = "Dressmaker Versus";
-        public const string Version = "0.2.1";
+        public const string Version = "0.3.0";
 
         internal static Plugin Instance;
         internal static ManualLogSource Log;
@@ -75,6 +75,8 @@ namespace DressmakerVersus
         {
             SteamLobby.EnsureHooked();
             Overlay.Update();
+            LobbyWindow.Update();
+            JudgeBriefWindow.Update();
 
             if (Scene == SceneNames.TitleScreen)
             {
@@ -92,14 +94,6 @@ namespace DressmakerVersus
             if (!Match.Active && Input.GetKeyDown(_keyStartRound.Value)) Round.StartFromBriefFile();
             if (Input.GetKeyDown(_keyViewLatest.Value)) StartCoroutine(SubmissionViewer.ViewLatest());
             if (Match.Active && Input.GetKeyDown(_keyNextRound.Value)) Match.HostNextRound();
-        }
-
-        private void OnGUI()
-        {
-            Gui.Begin();
-            Overlay.Draw();
-            if (Scene == SceneNames.TitleScreen) LobbyWindow.Draw();
-            else if (Scene == SceneNames.PatternCutting) JudgeBriefWindow.Draw();
         }
     }
 }

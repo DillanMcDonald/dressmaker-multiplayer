@@ -1,10 +1,12 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Text;
 using Framework;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace DressmakerVersus
 {
@@ -18,20 +20,30 @@ namespace DressmakerVersus
         }
     }
 
-    /// <summary>Status bar at the top of the screen. Text is rebuilt once per frame in Update; OnGUI only paints it.</summary>
+/// <summary>Status bar at the top of the screen, drawn as the game's dark name tab.</summary>
     internal static class Overlay
     {
         private static string _text;
-        private static readonly GUIContent Content = new GUIContent();
-        private static Vector2 _size;
-        private static bool _dirty;
+        private static Canvas _canvas;
+        private static TMP_Text _label;
 
         public static void Update()
         {
             string text = Build();
             if (text == _text) return;
             _text = text;
-            _dirty = true;
+            if (_label == null)
+            {
+                if (!Theme.Ready) { _text = null; return; } // retry once the templates exist
+                _canvas = Theme.Canvas("DressmakerVersus.Status", 95, persistent: true);
+                _canvas.GetComponent<GraphicRaycaster>().enabled = false;
+                _label = Theme.Pill(_canvas.transform, "");
+                var rt = (RectTransform)_label.transform.parent;
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 1f);
+                rt.anchoredPosition = new Vector2(0, -16);
+            }
+            _canvas.gameObject.SetActive(text != null);
+            if (text != null) _label.text = text;
         }
 
         private static string Build()
@@ -44,23 +56,11 @@ namespace DressmakerVersus
             if (r != null)
             {
                 string timer = r.timeLimitSeconds > 0 ? $"  |  {TimeSpan.FromSeconds(Mathf.Ceil(r.Remaining)):m\\:ss}" : "";
-                string tag = Match.Active ? "ROUND " + (Match.RoundIndex + 1) : "VERSUS";
+                string tag = Match.Active ? "Round " + (Match.RoundIndex + 1) : "Versus";
                 return $"{tag}  |  {r.themeName}  |  Gold left {PlayerProgress.Current.gold} / {r.costCap}{timer}";
             }
             if (Match.Active) return Match.StatusLine() + "  |  F9: leave match";
-            return "VERSUS  |  F8: start round   F7: view last submission   F9: back to title";
-        }
-
-        public static void Draw()
-        {
-            if (_text == null || Event.current.type != EventType.Repaint) return;
-            if (_dirty)
-            {
-                Content.text = _text;
-                _size = Gui.Status.CalcSize(Content);
-                _dirty = false;
-            }
-            GUI.Box(new Rect((Gui.VW - _size.x - 24) / 2f, 6, _size.x + 24, _size.y + 10), Content, Gui.Status);
+            return "Versus  |  F8: start round   F7: view last submission   F9: back to title";
         }
     }
 

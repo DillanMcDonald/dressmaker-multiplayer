@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using DressmakerVersus.Net;
 using Framework;
@@ -66,7 +66,6 @@ namespace DressmakerVersus
         public static void HostLaunch()
         {
             var order = SteamLobby.Members.Select(m => m.id.m_SteamID.ToString()).ToList().Shuffled();
-            SteamMatchmaking.SetLobbyJoinable(SteamLobby.Lobby, false);
             SteamLobby.Send("match_start", new JObject { ["judgeOrder"] = new JArray(order) });
         }
 
@@ -127,6 +126,7 @@ namespace DressmakerVersus
                     ResetState();
                     JudgeOrder = p["judgeOrder"].Select(t => new CSteamID(ulong.Parse((string)t))).ToList();
                     Phase = MatchPhase.Loading;
+                    SteamLobby.SetJoinable(false); // no joining mid-match; also drops the friends-list invite
                     LobbyWindow.Close();
                     Plugin.Log.LogInfo("Match starting. Judge order: " + string.Join(", ", JudgeOrder.Select(SteamLobby.Name)));
                     VersusProfile.Enter();
