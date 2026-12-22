@@ -121,4 +121,10 @@ Releases are built by a private pipeline that holds the reference assemblies. It
 
 ---
 
-An unofficial fan mod, not affiliated with Cozy Lives or Free Lives.
+## Credits
+
+**[Dressmaker](https://store.steampowered.com/app/4019220/) is made by Cozy Lives and published by Free Lives.** All the game's art, characters, writing and content are theirs, including everything in the screenshots above. This mod doesn't include any of the game's files; it runs inside your own copy, so you need to own the game. If you enjoy it, please support them by buying Dressmaker and leaving a review.
+
+This is an **unofficial fan mod**. It isn't made, endorsed or supported by Cozy Lives or Free Lives, so please don't send them bug reports about it — [open an issue here](../../issues) instead.
+
+The installer includes the [BepInEx](https://github.com/BepInEx/BepInEx) mod loader, unchanged, with [HarmonyX](https://github.com/BepInEx/HarmonyX), [MonoMod](https://github.com/MonoMod/MonoMod), [Mono.Cecil](https://github.com/jbevain/cecil) (all MIT) and [UnityDoorstop](https://github.com/NeighTools/UnityDoorstop) (LGPL-2.1). Their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also installed next to the mod.

@@ -46,6 +46,7 @@ SelectDirBrowseLabel=This should be your Steam Dressmaker folder. If it isn't, c
 ; BepInEx mod loader: only when it isn't already installed (so an existing setup, and its uninstall state, is left alone).
 Source: "{#BepInExDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: NeedBepInEx
 Source: "{#PluginDll}"; DestDir: "{app}\BepInEx\plugins\DressmakerMultiplayer"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}\BepInEx\plugins\DressmakerMultiplayer"; Flags: ignoreversion
 
 [InstallDelete]
 ; Before 0.4.0 the mod was called Dressmaker Versus; drop its plugin so the two never load together.
