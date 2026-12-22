@@ -128,3 +128,5 @@ Releases are built by a private pipeline that holds the reference assemblies. It
 This is an **unofficial fan mod**. It isn't made, endorsed or supported by Cozy Lives or Free Lives, so please don't send them bug reports about it — [open an issue here](../../issues) instead.
 
 The installer includes the [BepInEx](https://github.com/BepInEx/BepInEx) mod loader, unchanged, with [HarmonyX](https://github.com/BepInEx/HarmonyX), [MonoMod](https://github.com/MonoMod/MonoMod), [Mono.Cecil](https://github.com/jbevain/cecil) (all MIT) and [UnityDoorstop](https://github.com/NeighTools/UnityDoorstop) (LGPL-2.1). Their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which is also installed next to the mod.
+
+The mod's own code is under the [MIT license](LICENSE). That covers the code only, not the game or its content.
