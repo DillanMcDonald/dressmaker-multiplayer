@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
@@ -59,14 +59,6 @@ namespace DressmakerVersus
         public static event Action<SubmissionResult, string> Submitted;
 
         private static GameManager GM => SingletonBehaviour<GameManager>.Instance;
-
-        public static void StartFromBriefFile()
-        {
-            BriefSpec spec;
-            try { spec = BriefLoader.Load(); }
-            catch (Exception e) { ReportBriefError(e); return; }
-            Start(spec);
-        }
 
         public static bool Start(BriefSpec spec)
         {

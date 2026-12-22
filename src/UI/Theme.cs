@@ -1,4 +1,5 @@
 ﻿using System;
+using Framework;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -16,6 +17,9 @@ namespace DressmakerVersus
         public static readonly Color Ink = new Color(0.357f, 0.251f, 0.239f);
         public static readonly Color ButtonInk = new Color(0.349f, 0.302f, 0.291f);
         public static readonly Color Accent = new Color(0.660f, 0.257f, 0.159f);
+
+        /// <summary>Space kept clear at the top of the screen for the status bar.</summary>
+        public const float StatusBarInset = 76;
 
         public static bool Ready => _root != null;
 
@@ -112,19 +116,28 @@ namespace DressmakerVersus
             return go;
         }
 
-        public static LayoutElement Size(Component c, float width = -1, float height = -1, float flexW = 0, float flexH = 0)
+        public static RectTransform NewRect(string name, Transform parent)
         {
-            var le = c.GetComponent<LayoutElement>();
-            if (!le) le = c.gameObject.AddComponent<LayoutElement>();
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            return (RectTransform)go.transform;
+        }
+
+        /// <summary>Fixed size (or -1 to leave to the layout) plus flexible share of spare space.</summary>
+        public static void Size(Component c, float width = -1, float height = -1, float flexW = 0, float flexH = 0)
+        {
+            var le = c.gameObject.GetOrAddComponent<LayoutElement>();
             le.ignoreLayout = false;
             le.minWidth = le.preferredWidth = width;
             le.minHeight = le.preferredHeight = height;
             le.flexibleWidth = flexW;
             le.flexibleHeight = flexH;
-            return le;
         }
 
-        private static T Layout<T>(GameObject go, float spacing, RectOffset padding, TextAnchor align, bool expandW, bool expandH) where T : HorizontalOrVerticalLayoutGroup
+        private static void IgnoreLayout(Component c) => c.gameObject.GetOrAddComponent<LayoutElement>().ignoreLayout = true;
+
+        /// <summary>Children sized by the group. Columns stretch children across; rows keep their widths.</summary>
+        private static void Layout<T>(GameObject go, float spacing, RectOffset padding, TextAnchor align) where T : HorizontalOrVerticalLayoutGroup
         {
             var g = go.GetComponent<HorizontalOrVerticalLayoutGroup>();
             if (g != null && !(g is T)) { Object.DestroyImmediate(g); g = null; }
@@ -133,9 +146,34 @@ namespace DressmakerVersus
             lg.padding = padding ?? new RectOffset();
             lg.childAlignment = align;
             lg.childControlWidth = lg.childControlHeight = true;
-            lg.childForceExpandWidth = expandW;
-            lg.childForceExpandHeight = expandH;
-            return lg;
+            lg.childForceExpandWidth = lg is VerticalLayoutGroup;
+            lg.childForceExpandHeight = false;
+        }
+
+        public static void Stretch(RectTransform rt)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+        }
+
+        /// <summary>Anchor and pivot at one point of the parent (e.g. (0.5,1) = top centre), offset from it.</summary>
+        public static void Pin(RectTransform rt, Vector2 point, Vector2 offset)
+        {
+            rt.anchorMin = rt.anchorMax = rt.pivot = point;
+            rt.anchoredPosition = offset;
+        }
+
+        /// <summary>Full-size sliced image copying another image's sprite.</summary>
+        private static Image SlicedImage(Transform parent, Image like, string name)
+        {
+            var img = NewRect(name, parent).gameObject.AddComponent<Image>();
+            Stretch(img.rectTransform);
+            img.sprite = like.sprite;
+            img.type = Image.Type.Sliced;
+            img.pixelsPerUnitMultiplier = like.pixelsPerUnitMultiplier;
+            img.raycastTarget = false;
+            return img;
         }
 
         // ---- containers ----
@@ -154,109 +192,97 @@ namespace DressmakerVersus
         }
 
         /// <summary>Dark full-screen backing that also swallows clicks meant for the scene behind.</summary>
-        public static Image Backdrop(Transform parent, float alpha)
+        public static void Backdrop(Transform parent, float alpha)
         {
-            var go = new GameObject("Backdrop", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            Stretch((RectTransform)go.transform);
-            var img = go.AddComponent<Image>();
+            var img = NewRect("Backdrop", parent).gameObject.AddComponent<Image>();
+            Stretch(img.rectTransform);
             img.color = new Color(0, 0, 0, alpha);
-            return img;
         }
 
         /// <summary>The save-slot panel look: warm card, double border and a dark name tab on the top edge.</summary>
-        public static RectTransform Panel(Transform parent, string title, Vector2 size)
+        public static RectTransform Panel(Transform parent, string title, Vector2 size, float offsetY = 0)
         {
             var go = Make(_panel, parent);
             var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = Vector2.zero;
+            Pin(rt, new Vector2(0.5f, 0.5f), new Vector2(0, offsetY));
             rt.sizeDelta = size;
-            Layout<VerticalLayoutGroup>(go, 14, new RectOffset(44, 44, 52, 36), TextAnchor.UpperCenter, true, false);
+            Layout<VerticalLayoutGroup>(go, 16, new RectOffset(48, 48, 62, 40), TextAnchor.UpperCenter);
             var header = go.transform.Find("Header");
             header.GetComponentInChildren<TMP_Text>().text = title;
-            Size(header, ignore: true);
-            Size(go.transform.Find("border"), ignore: true);
+            IgnoreLayout(header);
+            IgnoreLayout(go.transform.Find("border"));
             return rt;
         }
 
-        private static void Size(Transform t, bool ignore)
-        {
-            var le = t.GetComponent<LayoutElement>();
-            if (!le) le = t.gameObject.AddComponent<LayoutElement>();
-            le.ignoreLayout = ignore;
-        }
-
-        public static void SetTitle(RectTransform panel, string title) =>
-            panel.Find("Header").GetComponentInChildren<TMP_Text>().text = title;
-
         /// <summary>Bordered inset box, as used for each block of the options menu.</summary>
-        public static RectTransform Group(Transform parent, float spacing = 6)
+        public static RectTransform Group(Transform parent, float spacing = 6, bool fill = false)
         {
             var go = Make(_group, parent);
-            Layout<VerticalLayoutGroup>(go, spacing, new RectOffset(22, 22, 14, 14), TextAnchor.UpperCenter, true, false);
+            Layout<VerticalLayoutGroup>(go, spacing, new RectOffset(24, 24, 16, 16), TextAnchor.UpperCenter);
+            if (fill) Size(go.transform, -1, -1, 1, 1);
             return (RectTransform)go.transform;
         }
 
         public static RectTransform Column(Transform parent, float width = -1, float spacing = 12)
         {
-            var go = new GameObject("Column", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            Layout<VerticalLayoutGroup>(go, spacing, null, TextAnchor.UpperCenter, true, false);
-            Size(go.transform, width, -1, width < 0 ? 1 : 0, 1);
-            return (RectTransform)go.transform;
+            var rt = NewRect("Column", parent);
+            Layout<VerticalLayoutGroup>(rt.gameObject, spacing, null, TextAnchor.UpperCenter);
+            Size(rt, width, -1, width < 0 ? 1 : 0, 1);
+            return rt;
         }
 
-        public static RectTransform Row(Transform parent, float spacing = 16, TextAnchor align = TextAnchor.MiddleCenter)
+        public static RectTransform Row(Transform parent, float spacing = 16, TextAnchor align = TextAnchor.MiddleCenter, bool fill = false)
         {
-            var go = new GameObject("Row", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            Layout<HorizontalLayoutGroup>(go, spacing, null, align, false, false);
-            return (RectTransform)go.transform;
+            var rt = NewRect("Row", parent);
+            Layout<HorizontalLayoutGroup>(rt.gameObject, spacing, null, align);
+            if (fill) Size(rt, -1, -1, 1, 1);
+            return rt;
         }
 
         /// <summary>Empty element that soaks up spare space in a layout group.</summary>
-        public static void Spacer(Transform parent, float flexW = 1, float flexH = 1)
-        {
-            var go = new GameObject("Spacer", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            Size(go.transform, 0, 0, flexW, flexH);
-        }
-
-        public static void Stretch(RectTransform rt)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = rt.offsetMax = Vector2.zero;
-        }
+        public static void Spacer(Transform parent, float flexW = 1, float flexH = 1) =>
+            Size(NewRect("Spacer", parent), 0, 0, flexW, flexH);
 
         // ---- widgets ----
 
-        /// <summary>Menu text in the title font. body=true uses the dialog font (smaller, for paragraphs).</summary>
-        public static TMP_Text Text(Transform parent, string text, float size = 30, bool body = false, TextAlignmentOptions align = TextAlignmentOptions.Left)
+        /// <summary>
+        /// Menu text in the title font (body=true: the dialog font). singleLine cuts long text with "...";
+        /// fit shrinks it (down to 18) so it never spills out of its box.
+        /// </summary>
+        public static TMP_Text Text(Transform parent, string text, float size = 30, bool body = false,
+            TextAlignmentOptions align = TextAlignmentOptions.Left, bool singleLine = false, bool fit = false)
         {
-            var go = Make(body ? _bodyText : _text, parent);
-            var t = go.GetComponent<TMP_Text>();
+            var t = Make(body ? _bodyText : _text, parent).GetComponent<TMP_Text>();
             t.text = text;
-            t.fontSize = size;
             t.color = Ink;
             t.alignment = align;
-            t.enableAutoSizing = false;
-            t.fontStyle = FontStyles.Normal;
-            t.textWrappingMode = TextWrappingModes.Normal;
-            t.overflowMode = TextOverflowModes.Overflow;
+            t.fontStyle = TMPro.FontStyles.Normal;
             t.raycastTarget = false;
+            Shape(t, size, singleLine, fit);
             return t;
         }
 
-        /// <summary>Cream menu button with the paw-stitched outline.</summary>
+        private static void Shape(TMP_Text t, float size, bool singleLine, bool fit)
+        {
+            t.fontSize = size;
+            t.enableAutoSizing = fit;
+            t.fontSizeMin = Mathf.Min(18, size);
+            t.fontSizeMax = size;
+            t.textWrappingMode = singleLine ? TextWrappingModes.NoWrap : TextWrappingModes.Normal;
+            t.overflowMode = singleLine || fit ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
+        }
+
+        /// <summary>Cream menu button with the paw-stitched outline. The label shrinks to fit inside it.</summary>
         public static Button Button(Transform parent, string label, Action onClick, float width = 300, float height = 64, float fontSize = 32)
         {
             var go = Make(_button, parent);
             var t = go.GetComponentInChildren<TMP_Text>(true);
             t.text = label;
-            t.fontSize = fontSize;
-            t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.alignment = TextAlignmentOptions.Center;
+            Shape(t, fontSize, true, true);
+            IgnoreLayout(t); // fill the button, inside the stitched border
+            Stretch(t.rectTransform);
+            t.margin = new Vector4(22, 4, 22, 4);
             Size(go.transform, width, height);
             var b = go.GetComponent<Button>();
             if (onClick != null) b.onClick.AddListener(() => onClick());
@@ -269,64 +295,59 @@ namespace DressmakerVersus
         public static void SetEnabled(Selectable s, bool on)
         {
             s.interactable = on;
-            var g = s.GetComponent<CanvasGroup>();
-            if (!g) g = s.gameObject.AddComponent<CanvasGroup>();
-            g.alpha = on ? 1f : 0.45f;
+            s.gameObject.GetOrAddComponent<CanvasGroup>().alpha = on ? 1f : 0.45f;
         }
 
-        public static Button CloseButton(RectTransform panel, Action onClick)
+        public static void CloseButton(RectTransform panel, Action onClick)
         {
             var go = Make(_close, panel);
-            Size(go.transform, ignore: true);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 1);
-            rt.anchoredPosition = new Vector2(-18, -18);
-            var b = go.GetComponent<Button>();
-            b.onClick.AddListener(() => onClick());
-            return b;
+            IgnoreLayout(go.transform);
+            Pin((RectTransform)go.transform, new Vector2(1, 1), new Vector2(-30, -30)); // clear of the corner ornament
+            go.GetComponent<Button>().onClick.AddListener(() => onClick());
         }
 
-        /// <summary>"Label   &lt; value &gt;" row from the options menu.</summary>
-        public static Cycler Cycle(Transform parent, string label, Action prev, Action next, float labelWidth = 300, float height = 50)
+        /// <summary>"Label   &lt; value &gt;" row from the options menu. step(-1) / step(+1) on the arrows.</summary>
+        public static Cycler Cycle(Transform parent, string label, Action<int> step, float labelWidth = 300, float height = 52)
         {
             var go = Make(_cycleRow, parent);
-            Layout<HorizontalLayoutGroup>(go, 10, null, TextAnchor.MiddleLeft, false, false);
+            Layout<HorizontalLayoutGroup>(go, 12, null, TextAnchor.MiddleLeft);
             Size(go.transform, -1, height, 1);
-            var c = new Cycler { Row = go };
-            c.Label = go.transform.Find("Text (TMP)").GetComponent<TMP_Text>();
-            c.Label.text = label;
-            c.Label.textWrappingMode = TextWrappingModes.NoWrap;
-            Size(c.Label, labelWidth, height);
-            if (string.IsNullOrEmpty(label)) c.Label.gameObject.SetActive(false);
+
+            var text = go.transform.Find("Text (TMP)").GetComponent<TMP_Text>();
+            text.text = label;
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            Shape(text, text.fontSize, true, true);
+            Size(text, labelWidth, height);
 
             var options = go.transform.Find("Options");
-            Layout<HorizontalLayoutGroup>(options.gameObject, 4, null, TextAnchor.MiddleCenter, false, false);
+            Layout<HorizontalLayoutGroup>(options.gameObject, 6, null, TextAnchor.MiddleCenter);
             Size(options, -1, height, 1);
-            c.Left = options.Find("Left").GetComponent<Button>();
-            c.Right = options.Find("Right").GetComponent<Button>();
+            var c = new Cycler
+            {
+                Left = options.Find("Left").GetComponent<Button>(),
+                Right = options.Find("Right").GetComponent<Button>(),
+                Value = options.Find("Option").GetComponent<TMP_Text>(),
+            };
             Size(c.Left, 46, 46);
             Size(c.Right, 46, 46);
-            c.Value = options.Find("Option").GetComponent<TMP_Text>();
             c.Value.alignment = TextAlignmentOptions.Center;
-            c.Value.enableAutoSizing = true;
-            c.Value.fontSizeMin = 18;
-            c.Value.fontSizeMax = c.Value.fontSize;
-            c.Value.textWrappingMode = TextWrappingModes.Normal;
-            c.Value.overflowMode = TextOverflowModes.Ellipsis;
+            Shape(c.Value, c.Value.fontSize, false, true);
             Size(c.Value, 0, height, 1);
-            c.Left.onClick.AddListener(() => prev());
-            c.Right.onClick.AddListener(() => next());
+            c.Left.onClick.AddListener(() => step(-1));
+            c.Right.onClick.AddListener(() => step(+1));
             return c;
         }
 
         /// <summary>"Label   [x]" checkbox row from the options menu.</summary>
-        public static Toggle Toggle(Transform parent, string label, Action<bool> changed, float height = 50)
+        public static Toggle Toggle(Transform parent, string label, Action<bool> changed, float height = 52)
         {
             var go = Make(_toggleRow, parent);
-            Layout<HorizontalLayoutGroup>(go, 10, new RectOffset(0, 6, 0, 0), TextAnchor.MiddleLeft, false, false);
+            Layout<HorizontalLayoutGroup>(go, 12, new RectOffset(0, 6, 0, 0), TextAnchor.MiddleLeft);
             Size(go.transform, -1, height, 1);
             var text = go.transform.Find("Text (TMP)").GetComponent<TMP_Text>();
             text.text = label;
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            Shape(text, text.fontSize, true, true);
             Size(text, 0, height, 1);
             var toggle = go.GetComponentInChildren<Toggle>(true);
             Size(toggle, 40, 40);
@@ -335,58 +356,79 @@ namespace DressmakerVersus
         }
 
         /// <summary>Picture with the game's rounded-corner shape (masked by its roundedButton sprite) and a thin border.</summary>
-        public static RawImage RoundedPicture(Transform parent, Texture texture, float size)
+        public static void RoundedPicture(Transform parent, Texture texture, float size)
         {
-            var holder = new GameObject("RoundedPicture", typeof(RectTransform));
-            holder.transform.SetParent(parent, false);
-            Size(holder.transform, size, size);
+            var holder = NewRect("RoundedPicture", parent);
+            Size(holder, size, size);
 
-            var src = _panel.GetComponent<Image>();
-            var clip = new GameObject("Clip", typeof(RectTransform)).AddComponent<Image>();
-            clip.transform.SetParent(holder.transform, false);
-            Stretch(clip.rectTransform);
-            clip.sprite = src.sprite;
-            clip.type = Image.Type.Sliced;
-            clip.pixelsPerUnitMultiplier = src.pixelsPerUnitMultiplier;
-            clip.raycastTarget = false;
+            var clip = SlicedImage(holder, _panel.GetComponent<Image>(), "Clip");
             clip.gameObject.AddComponent<Mask>().showMaskGraphic = false;
-
-            var pic = new GameObject("Picture", typeof(RectTransform)).AddComponent<RawImage>();
-            pic.transform.SetParent(clip.transform, false);
+            var pic = NewRect("Picture", clip.transform).gameObject.AddComponent<RawImage>();
             Stretch(pic.rectTransform);
             pic.texture = texture;
             pic.raycastTarget = false;
             if (texture == null) pic.color = new Color(0, 0, 0, 0.15f);
 
             // Border ring as a sibling of the mask so it isn't clipped.
-            var ringSrc = _group.GetComponent<Image>();
-            var ring = new GameObject("Border", typeof(RectTransform)).AddComponent<Image>();
-            ring.transform.SetParent(holder.transform, false);
-            Stretch(ring.rectTransform);
-            ring.sprite = ringSrc.sprite;
-            ring.type = Image.Type.Sliced;
-            ring.pixelsPerUnitMultiplier = ringSrc.pixelsPerUnitMultiplier;
-            ring.color = Ink;
-            ring.raycastTarget = false;
-            return pic;
+            SlicedImage(holder, _group.GetComponent<Image>(), "Border").color = Ink;
         }
 
         /// <summary>Dark name tab (the save menu's header), used for the status bar.</summary>
         public static TMP_Text Pill(Transform parent, string text)
         {
             var go = Make(_pill, parent);
+            foreach (var g in go.GetComponentsInChildren<Graphic>(true)) g.raycastTarget = false;
             var t = go.GetComponentInChildren<TMP_Text>(true);
             t.text = text;
             t.textWrappingMode = TextWrappingModes.NoWrap;
             return t;
+        }
+
+        /// <summary>The game's blue message bubble: rounded, sized to its one line of white text.</summary>
+        public static RectTransform Bubble(Transform parent, string text)
+        {
+            var rt = NewRect("Bubble", parent);
+            var back = rt.gameObject.AddComponent<Image>();
+            back.sprite = _panel.GetComponent<Image>().sprite;
+            back.type = Image.Type.Sliced;
+            back.pixelsPerUnitMultiplier = _panel.GetComponent<Image>().pixelsPerUnitMultiplier;
+            back.color = new Color(0.192f, 0.538f, 0.792f, 0.933f); // the game's notification blue
+            back.raycastTarget = false;
+            var row = rt.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.padding = new RectOffset(24, 24, 10, 10);
+            row.childControlWidth = row.childControlHeight = true;
+            row.childForceExpandWidth = row.childForceExpandHeight = false;
+            var fit = rt.gameObject.AddComponent<ContentSizeFitter>();
+            fit.horizontalFit = fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var t = Text(rt, text, 30, singleLine: true);
+            t.enableAutoSizing = false;
+            t.fontSize = 30;
+            t.color = Color.white;
+            t.raycastTarget = false;
+            rt.gameObject.AddComponent<CanvasGroup>();
+            return rt;
+        }
+
+        /// <summary>The pill's dark name-tab look at any size, with one label in its font. Size and place it yourself.</summary>
+        public static RectTransform Tab(Transform parent, out TMP_Text label)
+        {
+            var rt = NewRect("Tab", parent);
+            var back = SlicedImage(rt, _pill.GetComponentInChildren<Image>(true), "Back");
+            back.color = _pill.GetComponentInChildren<Image>(true).color;
+            label = Object.Instantiate(_pill.GetComponentInChildren<TMP_Text>(true), rt, false);
+            foreach (var c in label.GetComponents<Component>())
+                if (c is ContentSizeFitter || c is LayoutElement) Object.DestroyImmediate(c);
+            label.enableAutoSizing = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.raycastTarget = false;
+            return rt;
         }
     }
 
     /// <summary>Handle to a "&lt; value &gt;" row.</summary>
     internal sealed class Cycler
     {
-        public GameObject Row;
-        public TMP_Text Label, Value;
+        public TMP_Text Value;
         public Button Left, Right;
 
         public void Set(string value) => Value.text = value;

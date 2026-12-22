@@ -2,7 +2,7 @@
 ; Installs BepInEx 5 (if not already present) and the plugin into the Dressmaker game folder.
 ; Running a newer installer updates in place; Add/Remove Programs uninstalls.
 ;
-; Build:  iscc /DAppVersion=0.2.1 /DBepInExDir=..\build\bepinex /DPluginDll=..\bin\Release\DressmakerVersus.dll DressmakerVersus.iss
+; Build:  iscc /DAppVersion=x.y.z DressmakerVersus.iss   (BepInExDir / PluginDll default to the CI build layout)
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -13,6 +13,7 @@
 #ifndef PluginDll
   #define PluginDll "..\bin\Release\DressmakerVersus.dll"
 #endif
+#define SteamUninstallKey "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 4019220"
 
 [Setup]
 AppId={{A6F1C0D2-5E2B-4C8F-9B6D-2F7E1D3C9A41}
@@ -26,7 +27,6 @@ AppendDefaultDirName=no
 DirExistsWarning=no
 UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
-DisableReadyPage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\build\installer
@@ -48,7 +48,6 @@ Source: "{#BepInExDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubd
 Source: "{#PluginDll}"; DestDir: "{app}\BepInEx\plugins\DressmakerVersus"; Flags: ignoreversion
 
 [UninstallDelete]
-Type: files; Name: "{app}\BepInEx\DressmakerVersus\catalog.txt"
 Type: dirifempty; Name: "{app}\BepInEx\plugins\DressmakerVersus"
 
 [Code]
@@ -61,8 +60,8 @@ var
 begin
   Result := '';
   { Steam writes an uninstall entry per game with its install folder (any library). }
-  if RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 4019220', 'InstallLocation', Path) or
-     RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 4019220', 'InstallLocation', Path) then
+  if RegQueryStringValue(HKLM64, '{#SteamUninstallKey}', 'InstallLocation', Path) or
+     RegQueryStringValue(HKLM32, '{#SteamUninstallKey}', 'InstallLocation', Path) then
     if FileExists(AddBackslash(Path) + 'Dressmaker.exe') then
       Result := Path;
 end;

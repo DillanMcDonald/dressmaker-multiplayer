@@ -22,7 +22,7 @@ Each round one player is the judge and writes the brief (theme, a character's st
 Download `DressmakerVersus-Setup-<version>.exe` from [Releases](../../releases) (or the latest CI run's artifacts) and run it. It finds your Steam Dressmaker folder, installs BepInEx 5 if you don't already have it, and installs the plugin.
 
 - **Update:** run the newer installer; it installs over the old version in place.
-- **Uninstall:** *Settings → Apps → Dressmaker Versus*. You'll be asked whether to also remove BepInEx (say No if you use other BepInEx mods). Your versus saves and submissions are kept.
+- **Uninstall:** *Settings → Apps → Dressmaker Versus*. If the installer added BepInEx, it's removed too. If you already had BepInEx, you're asked whether to remove it (say No if you use other BepInEx mods). Your versus saves and submissions are kept.
 
 Close the game first; the installer will ask you to. Every player needs the same plugin version.
 
@@ -42,16 +42,10 @@ Installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php), `installer/Dressma
 
 ## CI
 
-`.github/workflows/build.yml` runs on every push and PR: builds the plugin, builds the installer with BepInEx bundled, then smoke-tests a fresh install, an update and an uninstall in a fake game folder. Pushing a tag `vX.Y.Z` (matching `Version` in `src/Plugin.cs`) publishes a GitHub release with the installer.
+`.github/workflows/build.yml` runs on every push and PR: builds the plugin, builds the installer with BepInEx bundled, then smoke-tests a fresh install, an update and an uninstall in a fake game folder, plus an uninstall that must keep a BepInEx that was already there. Pushing a tag `vX.Y.Z` (matching `Version` in `src/Plugin.cs`) publishes a GitHub release with the installer.
 
-## Keys
+## Playing
 
-| Key | Where | Action |
-|---|---|---|
-| F10 | Title | Open the multiplayer lobby (same as the button) |
-| F9 | Title / in game | Enter the solo versus sandbox / leave versus and return to title |
-| F8 | Solo sandbox | Start a round from `BepInEx/DressmakerVersus/brief.json` |
-| F7 | Versus | View the latest submitted dress in the photo studio |
-| F6 | Match host | Advance to the next judge (until the judging screen exists) |
+Everything is in the menus: **Multiplayer** on the title screen to host or join a sewing circle; the judge's brief opens by itself; the host gets a **Next round** button once every dress is in. In a timed round, the clock in the top-left corner shows everyone how long is left. Esc opens the Dress-Off menu (settings, leave the circle, quit). To leave a match, use the pause menu's **Save and Quit**. There are no hotkeys.
 
 This is an unofficial fan mod, not affiliated with Cozy Lives or Free Lives.

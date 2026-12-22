@@ -1,3 +1,4 @@
+﻿using System.Linq;
 using Framework;
 using HarmonyLib;
 using UnityEngine.SceneManagement;
@@ -14,10 +15,12 @@ namespace DressmakerVersus
         private const string Suffix = "-versus";
         private static readonly AccessTools.FieldRef<string> ProfileField =
             AccessTools.StaticFieldRefAccess<string>(AccessTools.Field(typeof(SaveFiles), "_profile"));
+        /// <summary>The game's own "unlock story-reward items" step, which it only runs with -enablecheats.</summary>
+        private static readonly System.Action<PlayerProgress> UnlockHiddenItems =
+            AccessTools.MethodDelegate<System.Action<PlayerProgress>>(AccessTools.Method(typeof(PlayerProgress), "UnlockHiddenItems"));
 
         private static string _careerProfile;
         private static bool _prepared;
-        private static bool _catalogWritten;
 
         /// <summary>True while the game is pointed at the versus profile folder.</summary>
         public static bool Active { get; private set; }
@@ -41,17 +44,8 @@ namespace DressmakerVersus
             SceneManager.LoadScene(SceneNames.PatternCutting);
         }
 
-        /// <summary>F9 in game: end any round cleanly, save, and go to the title (where OnTitleScreen finishes the job).</summary>
-        public static void Exit()
-        {
-            if (!InGame) return;
-            Round.Abort("Left versus mode");
-            PlayerProgress.Save();
-            SceneManager.LoadScene(SceneNames.TitleScreen);
-        }
-
         /// <summary>
-        /// Every route back to the title (F9, the pause menu's quit, a failed load) ends versus mode here:
+        /// Every route back to the title (the pause menu's Save and Quit, a failed load) ends versus mode here:
         /// leave the match and lobby, and point saves back at the career profile.
         /// </summary>
         public static void OnTitleScreen()
@@ -76,19 +70,22 @@ namespace DressmakerVersus
             _prepared = true;
 
             var pp = PlayerProgress.Current;
+            // The whole shop: every prestige unlock and character pattern, plus the story-reward fabrics and
+            // accessories. No "new" markers, since everything is new in a fresh versus save.
             pp.UnlockEverything();
+            UnlockHiddenItems(pp);
+            pp.newFabrics.Clear();
+            pp.newAccessories.Clear();
+            Plugin.Log.LogInfo($"Versus shop unlocked: {pp.unlockedFabrics.Count}/{Fabric.AllFabrics.Length} fabrics, " +
+                               // (accessories with no model are unfinished and never shown; the game drops them on load)
+                               $"{pp.unlockedAccessories.Count}/{AccessoryDefinition.AllAccessoryDefinitions.Count(a => a.prefab != null)} accessories, " +
+                               $"{pp.unlockedPatterns.Count}/{GarmentComponent.AllGarmentComponents.Length} patterns");
             foreach (var f in typeof(SaveProfile).GetFields())
                 if (f.FieldType == typeof(bool) && f.Name.StartsWith("hasShow"))
                     f.SetValue(pp.profile, true);
             PlayerProgress.Save();
 
-            if (!_catalogWritten)
-            {
-                _catalogWritten = true;
-                Catalog.Write();
-            }
             Match.OnInGame();
-            if (!Match.Active) Notify.Show("Versus sandbox ready. F8: start round from brief.json");
         }
     }
 }

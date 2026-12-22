@@ -19,7 +19,7 @@ namespace DressmakerVersus
             var play = buttons.FirstOrDefault(b => Calls(b, "Play"));
             if (play == null)
             {
-                Plugin.Log.LogWarning("Title Play button not found; use the F10 key to open the lobby instead.");
+                Plugin.Log.LogWarning("Title Play button not found; Multiplayer button not added.");
                 yield break;
             }
 
@@ -39,7 +39,20 @@ namespace DressmakerVersus
             btn.onClick.AddListener(LobbyWindow.Open);
 
             Place(play, clone.GetComponent<RectTransform>());
+            AddVersionTag(play.GetComponentInParent<Canvas>().rootCanvas.transform);
             Plugin.Log.LogInfo("Multiplayer button added to title menu.");
+        }
+
+        /// <summary>Faint "DM v0.3.0" in the bottom-left corner, mirroring the game's build stamp, so it's clear the mod is on.</summary>
+        private static void AddVersionTag(Transform canvas)
+        {
+            if (!Theme.Ready) return;
+            var tag = Theme.Text(canvas, "DM v" + Plugin.Version, 30, singleLine: true);
+            tag.alignment = TextAlignmentOptions.BottomLeft;
+            tag.color = new Color(1f, 1f, 1f, 0.35f);
+            tag.raycastTarget = false;
+            Theme.Pin(tag.rectTransform, Vector2.zero, new Vector2(24, 12));
+            tag.rectTransform.sizeDelta = new Vector2(300, 40);
         }
 
         private static bool Calls(Button b, string method)

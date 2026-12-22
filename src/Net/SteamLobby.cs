@@ -14,8 +14,9 @@ namespace DressmakerVersus.Net
         public int costCap = 400;
         public int timeLimitMinutes = 15;   // 0 = no timer
         public bool objectiveBonus = true;  // +1 point to each designer who meets every objective
-        public bool judgeCanChange = true;  // judge may change cost/time for their round
         public float difficulty = 0.5f;     // used when the judge randomizes objectives
+
+        public LobbySettings Clone() => (LobbySettings)MemberwiseClone();
     }
 
     /// <summary>Snapshot of one lobby member, refreshed only when Steam reports a change.</summary>
@@ -45,19 +46,26 @@ namespace DressmakerVersus.Net
         public static CSteamID Me { get; private set; } = CSteamID.Nil;
         public static CSteamID Owner { get; private set; } = CSteamID.Nil;
         public static bool IsHost => InLobby && Owner == Me;
-        public static string Status { get; private set; } = "";
+        /// <summary>Last create/join progress or error, shown in the menu.</summary>
+        public static string Status
+        {
+            get => _status;
+            private set { _status = value; Changed?.Invoke(); }
+        }
         public static LobbySettings Settings { get; private set; } = new LobbySettings();
         public static IReadOnlyList<Member> Members => _members;
         public static bool Ready => SteamManager.Initialized;
 
         /// <summary>(sender, type, payload). Our own messages are delivered locally, immediately, and not again on echo.</summary>
         public static event Action<CSteamID, string, JObject> MessageReceived;
-        /// <summary>Raised after the member snapshot is rebuilt.</summary>
-        public static event Action MembersChanged;
+        /// <summary>Raised whenever anything the menus show changes: members, settings, status, host.</summary>
+        public static event Action Changed;
 
         private static readonly List<Member> _members = new List<Member>();
         private static CSteamID _pendingJoin = CSteamID.Nil;
         private static bool _hooked;
+        private static string _status = "";
+        private static bool? _advertised; // what SyncPresence last told Steam
         private static CallResult<LobbyCreated_t> _created;
         private static Callback<LobbyEnter_t> _enterCb;
         private static Callback<GameLobbyJoinRequested_t> _joinRequestCb;
@@ -95,14 +103,17 @@ namespace DressmakerVersus.Net
 
         /// <summary>
         /// Rich presence "connect" is what makes Steam show "Invite to Game" / "Join Game" in the friends list.
-        /// Advertised while the lobby is open to new players; cleared once a match starts or we leave.
+        /// Derived, not set piecemeal: open to joiners while we're in a lobby and no match is running.
+        /// Called after every lobby change and when a match starts or ends.
         /// </summary>
-        public static void SetJoinable(bool joinable)
+        public static void SyncPresence()
         {
-            if (!InLobby) return;
+            if (!Ready) return;
+            bool joinable = InLobby && !Match.Active;
+            if (_advertised == joinable) return;
+            _advertised = joinable;
             if (IsHost) SteamMatchmaking.SetLobbyJoinable(Lobby, joinable);
-            if (joinable) SteamFriends.SetRichPresence("connect", "+connect_lobby " + Lobby.m_SteamID);
-            else SteamFriends.SetRichPresence("connect", null);
+            SteamFriends.SetRichPresence("connect", joinable ? "+connect_lobby " + Lobby.m_SteamID : null);
         }
 
         /// <summary>Invite accepted. Joins now on the title screen; otherwise waits until the player gets there.</summary>
@@ -111,7 +122,7 @@ namespace DressmakerVersus.Net
             if (Match.Active) return;
             _pendingJoin = lobby;
             if (Plugin.Scene == SceneNames.TitleScreen) JoinPending();
-            else Notify.Show("Lobby invite received: go back to the title screen to join.", 6f);
+            else Notify.Show("A friend invited you! Head back to the title screen to join them.", 6f);
         }
 
         /// <summary>Join a friend's lobby picked from the title-screen list.</summary>
@@ -129,21 +140,20 @@ namespace DressmakerVersus.Net
             _pendingJoin = CSteamID.Nil;
             if (InLobby) Leave();
             LobbyWindow.Open();
-            Status = "Joining lobby...";
+            Status = "Pulling up a chair...";
             SteamMatchmaking.JoinLobby(id);
         }
 
         public static void Create()
         {
             EnsureHooked();
-            Status = "Creating lobby...";
+            Status = "Setting up the table...";
             _created.Set(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, MaxMembers));
         }
 
         public static void Leave()
         {
             if (InLobby) SteamMatchmaking.LeaveLobby(Lobby);
-            if (Ready) SteamFriends.ClearRichPresence();
             Lobby = CSteamID.Nil;
             Status = "";
             Refresh();
@@ -157,6 +167,7 @@ namespace DressmakerVersus.Net
         public static void PushSettings(LobbySettings s)
         {
             Settings = s;
+            Changed?.Invoke();
             if (IsHost) SteamMatchmaking.SetLobbyData(Lobby, DataSettings, JsonConvert.SerializeObject(s));
         }
 
@@ -206,21 +217,21 @@ namespace DressmakerVersus.Net
                 }
             }
             else Owner = CSteamID.Nil;
-            MembersChanged?.Invoke();
+            SyncPresence();
+            Changed?.Invoke();
         }
 
         private static void OnCreated(LobbyCreated_t r, bool ioFailure)
         {
             if (ioFailure || r.m_eResult != EResult.k_EResultOK)
             {
-                Status = $"Could not create lobby ({r.m_eResult})";
+                Status = $"Couldn't start a circle ({r.m_eResult})";
                 Plugin.Log.LogError(Status);
                 return;
             }
             var id = new CSteamID(r.m_ulSteamIDLobby);
             SteamMatchmaking.SetLobbyData(id, DataVersion, Plugin.Version);
             SteamMatchmaking.SetLobbyData(id, DataSettings, JsonConvert.SerializeObject(Settings));
-            SteamMatchmaking.SetLobbyJoinable(id, true);
             Plugin.Log.LogInfo("Lobby created " + id);
         }
 
@@ -229,7 +240,7 @@ namespace DressmakerVersus.Net
             var id = new CSteamID(r.m_ulSteamIDLobby);
             if (r.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
             {
-                Status = $"Could not join lobby ({(EChatRoomEnterResponse)r.m_EChatRoomEnterResponse})";
+                Status = $"Couldn't join that circle ({(EChatRoomEnterResponse)r.m_EChatRoomEnterResponse})";
                 return;
             }
 
@@ -238,14 +249,13 @@ namespace DressmakerVersus.Net
             if (!weAreOwner && !string.IsNullOrEmpty(hostVersion) && hostVersion != Plugin.Version)
             {
                 SteamMatchmaking.LeaveLobby(id);
-                Status = $"Version mismatch: host has {hostVersion}, you have {Plugin.Version}";
+                Status = $"The host is on v{hostVersion} and you're on v{Plugin.Version}. You both need the same version to sew together.";
                 Notify.Show(Status, 6f);
                 return;
             }
 
             Lobby = id;
             Status = "";
-            SteamFriends.SetRichPresence("connect", "+connect_lobby " + id.m_SteamID);
             ReadSettings();
             SetMemberFlag(MemberReady, false);
             SetMemberFlag(MemberInGame, false);

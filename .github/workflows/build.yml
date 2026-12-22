@@ -12,6 +12,7 @@ permissions:
 
 env:
   BEPINEX_VERSION: 5.4.23.6
+  ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
 
 jobs:
   build:
@@ -37,39 +38,47 @@ jobs:
       - name: Build plugin
         run: dotnet build DressmakerVersus.csproj -c Release -nologo
 
+      - name: Cache BepInEx download
+        uses: actions/cache@v4
+        with:
+          path: bepinex.zip
+          key: bepinex-${{ env.BEPINEX_VERSION }}
+
       - name: Download BepInEx
         shell: pwsh
         run: |
           $url = "https://github.com/BepInEx/BepInEx/releases/download/v$env:BEPINEX_VERSION/BepInEx_win_x64_$env:BEPINEX_VERSION.zip"
-          Invoke-WebRequest $url -OutFile bepinex.zip
+          if (-not (Test-Path bepinex.zip)) { Invoke-WebRequest $url -OutFile bepinex.zip }
           Expand-Archive bepinex.zip -DestinationPath build/bepinex -Force
           New-Item -ItemType Directory -Force build/bepinex/BepInEx/plugins | Out-Null
 
       - name: Install Inno Setup
         shell: pwsh
         run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $env:ISCC)) { choco install innosetup -y --no-progress }
 
       - name: Build installer
         shell: pwsh
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q `
-            "/DAppVersion=${{ steps.version.outputs.version }}" `
-            "/DBepInExDir=..\build\bepinex" `
-            "/DPluginDll=..\bin\Release\DressmakerVersus.dll" `
-            installer\DressmakerVersus.iss
+          & $env:ISCC /Q "/DAppVersion=${{ steps.version.outputs.version }}" installer\DressmakerVersus.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
       - name: Smoke test install / update / uninstall
         shell: pwsh
         run: |
           $setup = (Get-ChildItem build/installer/*.exe).FullName
-          $game = Join-Path $env:RUNNER_TEMP "FakeDressmaker"
-          New-Item -ItemType Directory -Force $game | Out-Null
-          Set-Content "$game\Dressmaker.exe" "fake"
-          $plugin = "$game\BepInEx\plugins\DressmakerVersus\DressmakerVersus.dll"
+          function NewGame($name) { $g = Join-Path $env:RUNNER_TEMP $name; New-Item -ItemType Directory -Force $g | Out-Null; Set-Content "$g\Dressmaker.exe" "fake"; $g }
           function Run($exe, $argList) { $p = Start-Process $exe -ArgumentList $argList -Wait -PassThru; if ($p.ExitCode -ne 0) { throw "$exe exited $($p.ExitCode)" } }
           function Expect($path, $exists) { if ((Test-Path $path) -ne $exists) { throw "Expected Test-Path $path == $exists" } }
+          # The uninstaller hands off to a child process; wait for it to delete itself (max 60 s).
+          function Uninstall($game) {
+            Run "$game\unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES')
+            for ($i = 0; $i -lt 120 -and (Test-Path "$game\unins000.exe"); $i++) { Start-Sleep -Milliseconds 500 }
+            Expect "$game\unins000.exe" $false
+          }
+
+          $game = NewGame "FakeDressmaker"
+          $plugin = "$game\BepInEx\plugins\DressmakerVersus\DressmakerVersus.dll"
 
           Run $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$game", "/LOG=$env:RUNNER_TEMP\install.log")
           Expect $plugin $true
@@ -81,13 +90,23 @@ jobs:
           Expect $plugin $true
           Write-Host "Update (reinstall over existing) OK"
 
-          Run "$game\unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES')
-          Start-Sleep 5   # the uninstaller finishes in a child process
+          Uninstall $game
           Expect $plugin $false
           Expect "$game\winhttp.dll" $false
           Expect "$game\BepInEx\core\BepInEx.dll" $false
           Expect "$game\Dressmaker.exe" $true
           Write-Host "Uninstall OK (BepInEx installed by us was removed, game untouched)"
+
+          # A BepInEx that was there before us is left alone.
+          $other = NewGame "FakeDressmakerWithBepInEx"
+          Copy-Item build/bepinex/* $other -Recurse -Force
+          Run $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$other", "/LOG=$env:RUNNER_TEMP\install2.log")
+          Expect "$other\BepInEx\plugins\DressmakerVersus\DressmakerVersus.dll" $true
+          Uninstall $other
+          Expect "$other\BepInEx\plugins\DressmakerVersus\DressmakerVersus.dll" $false
+          Expect "$other\winhttp.dll" $true
+          Expect "$other\BepInEx\core\BepInEx.dll" $true
+          Write-Host "Uninstall OK (pre-existing BepInEx kept)"
 
       - uses: actions/upload-artifact@v4
         with:

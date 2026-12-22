@@ -1,14 +1,12 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Framework;
-using Newtonsoft.Json;
 using UnityEngine;
 
 namespace DressmakerVersus
 {
-    /// <summary>What the judge sets for a round. Serialized as brief.json (and later sent over the network).</summary>
+    /// <summary>What the judge sets for a round. Sent to every player as JSON.</summary>
     public class BriefSpec
     {
         public string theme;              // QuestBrief name; null/empty = random
@@ -39,8 +37,6 @@ namespace DressmakerVersus
 
     internal static class BriefLoader
     {
-        public static string BriefPath => Path.Combine(Plugin.DataDir, "brief.json");
-
         /// <summary>Themes a brief can use (the game's non-deprecated mail-order premises).</summary>
         public static List<QuestBrief> Themes => QuestBrief.AllQuestBriefs.Where(b => !b.deprecated).ToList();
 
@@ -56,31 +52,6 @@ namespace DressmakerVersus
         public static string StyleTargets(QuestDefinition q) => string.Join(", ",
             q.completionRequirements.OfType<TagScoreRequirement>().Select(t =>
                 $"{t.tag?.name} {(t.comparisonType == ComparisonType.AtMost ? "≤" : "≥")} {t.targetScore}"));
-
-        public static void EnsureExampleBrief()
-        {
-            if (File.Exists(BriefPath)) return;
-            var example = new BriefSpec
-            {
-                theme = null,
-                costCap = 400,
-                timeLimitSeconds = 0,
-                requirements = new List<RequirementSpec>
-                {
-                    new RequirementSpec { type = "Quality", min = 70 },
-                    new RequirementSpec { type = "Tag", tag = "Elegant", min = 75 },
-                    new RequirementSpec { type = "Tag", tag = "Goth", max = 25 },
-                    new RequirementSpec { type = "FabricVariety", min = 2 },
-                }
-            };
-            File.WriteAllText(BriefPath, JsonConvert.SerializeObject(example, Formatting.Indented,
-                new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore }));
-        }
-
-        public static BriefSpec Load()
-        {
-            return JsonConvert.DeserializeObject<BriefSpec>(File.ReadAllText(BriefPath));
-        }
 
         public static QuestState Build(BriefSpec spec)
         {
@@ -210,7 +181,7 @@ namespace DressmakerVersus
                     return new TrimLengthRequirement { requiredType = FindByName(AccessoryType.AllAccessoryTypes, r.accessory ?? "Trim", null), minimumLengthCm = (int)Need(r.min, r) };
                 case "specificgarment":
                     var garment = PlayerProgress.Current.unlockedPatterns.FirstOrDefault(g => Eq(g.name, r.garment))
-                                  ?? throw new BriefException($"Unknown garment '{r.garment}' (see catalog.txt)");
+                                  ?? throw new BriefException($"Unknown garment '{r.garment}'");
                     return new SpecificGarmentRequirement { requiredGarment = garment };
                 default:
                     throw new BriefException($"Unknown requirement type '{r.type}'");
@@ -224,7 +195,7 @@ namespace DressmakerVersus
             r.allowed != null && r.allowed.Count > 0 ? r.allowed : throw new BriefException($"Requirement '{r.type}' needs 'allowed'");
 
         private static ColorType ParseColor(string s) =>
-            Enum.TryParse<ColorType>(s, true, out var c) ? c : throw new BriefException($"Unknown color '{s}' (see catalog.txt)");
+            Enum.TryParse<ColorType>(s, true, out var c) ? c : throw new BriefException($"Unknown color '{s}'");
 
         private static bool Eq(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
@@ -232,7 +203,7 @@ namespace DressmakerVersus
         {
             var found = items.FirstOrDefault(i => Eq(i.name, name) || (altName != null && Eq(altName(i), name)));
             if (found == null)
-                throw new BriefException($"Unknown {typeof(T).Name} '{name}' (see catalog.txt)");
+                throw new BriefException($"Unknown {typeof(T).Name} '{name}'");
             return found;
         }
     }

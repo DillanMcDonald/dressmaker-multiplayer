@@ -4,6 +4,7 @@ using DressmakerVersus.Net;
 using Framework;
 using Newtonsoft.Json.Linq;
 using Steamworks;
+using UnityEngine;
 
 namespace DressmakerVersus
 {
@@ -40,7 +41,7 @@ namespace DressmakerVersus
         public static void Hook()
         {
             SteamLobby.MessageReceived += OnMessage;
-            SteamLobby.MembersChanged += OnMembersChanged;
+            SteamLobby.Changed += OnMembersChanged;
             Round.Submitted += OnLocalSubmitted;
         }
 
@@ -51,6 +52,24 @@ namespace DressmakerVersus
             Submissions.Clear();
             _pendingBrief = null;
             _judgeName = "";
+            _clockSeconds = 0;
+        }
+
+        // Round clock, shared by everyone (the judge too). Starts when the brief arrives.
+        private static float _clockStart;
+        private static int _clockSeconds;
+
+        /// <summary>Time left in a timed round. Designers follow their own round, which auto-submits at zero.</summary>
+        public static bool TryGetClock(out float total, out float left)
+        {
+            total = left = 0;
+            if (Phase != MatchPhase.Designing || !VersusProfile.InGame) return false;
+            var r = Round.Current;
+            if (r != null && r.timeLimitSeconds > 0) { total = r.timeLimitSeconds; left = r.Remaining; return true; }
+            if (_clockSeconds <= 0) return false;
+            total = _clockSeconds;
+            left = Mathf.Max(0f, _clockSeconds - (Time.realtimeSinceStartup - _clockStart));
+            return true;
         }
 
         // ---------- host ----------
@@ -58,9 +77,9 @@ namespace DressmakerVersus
         public static string LaunchBlocker()
         {
             var members = SteamLobby.Members;
-            if (members.Count < Plugin.MinPlayers) return $"Need at least {Plugin.MinPlayers} players ({members.Count} in lobby)";
+            if (members.Count < Plugin.MinPlayers) return $"Need {Plugin.MinPlayers} sewists to start ({members.Count} so far)";
             var notReady = members.Where(m => !m.ready).Select(m => m.name).ToList();
-            return notReady.Count > 0 ? "Waiting for: " + string.Join(", ", notReady) : null;
+            return notReady.Count > 0 ? "Waiting on " + string.Join(", ", notReady) : null;
         }
 
         public static void HostLaunch()
@@ -113,6 +132,7 @@ namespace DressmakerVersus
         {
             Phase = MatchPhase.None;
             ResetState();
+            SteamLobby.SyncPresence();
             JudgeBriefWindow.Close();
             SteamLobby.SetMemberFlag(SteamLobby.MemberInGame, false);
         }
@@ -126,7 +146,7 @@ namespace DressmakerVersus
                     ResetState();
                     JudgeOrder = p["judgeOrder"].Select(t => new CSteamID(ulong.Parse((string)t))).ToList();
                     Phase = MatchPhase.Loading;
-                    SteamLobby.SetJoinable(false); // no joining mid-match; also drops the friends-list invite
+                    SteamLobby.SyncPresence(); // no joining mid-match
                     LobbyWindow.Close();
                     Plugin.Log.LogInfo("Match starting. Judge order: " + string.Join(", ", JudgeOrder.Select(SteamLobby.Name)));
                     VersusProfile.Enter();
@@ -139,16 +159,24 @@ namespace DressmakerVersus
                     _judgeName = SteamLobby.Name(Judge);
                     Phase = MatchPhase.Briefing;
                     Notify.Show(IAmJudge
-                        ? $"Round {RoundIndex + 1}: you are the judge! Write the brief."
-                        : $"Round {RoundIndex + 1}: {_judgeName} is judging and writing the brief...", 5f);
+                        ? $"Round {RoundIndex + 1}: you're the judge. Time to write the brief!"
+                        : $"Round {RoundIndex + 1}: {_judgeName} is writing the brief. Thread your needles...", 5f);
                     if (IAmJudge) JudgeBriefWindow.Open();
                     break;
 
                 case "brief" when sender == Judge && Phase == MatchPhase.Briefing && (int)p["index"] == RoundIndex:
                     Phase = MatchPhase.Designing;
+                    _clockStart = Time.realtimeSinceStartup;
+                    _clockSeconds = SteamLobby.Settings.timeLimitMinutes * 60;
                     JudgeBriefWindow.Close();
-                    if (IAmJudge) Notify.Show("Brief sent. Designers are working...", 4f);
-                    else _pendingBrief = p["spec"].ToObject<BriefSpec>();
+                    if (IAmJudge) Notify.Show("Brief sent! The others are hard at work.", 4f);
+                    else
+                    {
+                        // Budget and time always come from the lobby, whatever the judge's client sent.
+                        _pendingBrief = p["spec"].ToObject<BriefSpec>();
+                        _pendingBrief.costCap = SteamLobby.Settings.costCap;
+                        _pendingBrief.timeLimitSeconds = SteamLobby.Settings.timeLimitMinutes * 60;
+                    }
                     break;
 
                 case "submitted":
@@ -158,13 +186,13 @@ namespace DressmakerVersus
                     if (Submissions.Count >= DesignerCount)
                     {
                         Phase = MatchPhase.AllSubmitted;
-                        Notify.Show("All dresses are in!", 4f);
+                        Notify.Show("Every dress is in!", 4f);
                     }
                     break;
 
                 case "match_over" when fromHost:
                     Phase = MatchPhase.Over;
-                    Notify.Show("Everyone has judged. Match over!", 6f);
+                    Notify.Show("Everyone's had a turn judging. That's the match!", 6f);
                     break;
             }
         }
@@ -188,12 +216,12 @@ namespace DressmakerVersus
             string judge = "Judge: " + (IAmJudge ? "YOU" : _judgeName);
             switch (Phase)
             {
-                case MatchPhase.Loading: return "Loading players...";
-                case MatchPhase.Briefing: return $"{round}  |  {judge}  |  Writing brief";
+                case MatchPhase.Loading: return "Waiting for everyone to arrive...";
+                case MatchPhase.Briefing: return $"{round}  |  {judge}  |  Writing the brief";
                 case MatchPhase.Designing: return $"{round}  |  {judge}  |  Submitted {Submissions.Count}/{DesignerCount}";
                 case MatchPhase.AllSubmitted:
-                    return $"{round}  |  All dresses in  |  Judging screen: next update" + (SteamLobby.IsHost ? "  |  F6: next round" : "");
-                case MatchPhase.Over: return "Match over! Final screen: next update";
+                    return $"{round}  |  Every dress is in!" + (SteamLobby.IsHost ? "" : "  |  Waiting for the host");
+                case MatchPhase.Over: return "That's the match! (Final podium coming soon)";
                 default: return null;
             }
         }

@@ -23,11 +23,6 @@ namespace DressmakerVersus
         internal static string Scene { get; private set; } = "";
         internal static int MinPlayers => Mathf.Max(1, Instance._minPlayers.Value);
 
-        private ConfigEntry<KeyCode> _keyToggleVersus;
-        private ConfigEntry<KeyCode> _keyStartRound;
-        private ConfigEntry<KeyCode> _keyViewLatest;
-        private ConfigEntry<KeyCode> _keyNextRound;
-        private ConfigEntry<KeyCode> _keyLobby;
         private ConfigEntry<int> _minPlayers;
 
         private void Awake()
@@ -37,20 +32,9 @@ namespace DressmakerVersus
             DataDir = Path.Combine(Paths.BepInExRootPath, "DressmakerVersus");
             Directory.CreateDirectory(DataDir);
 
-            _keyToggleVersus = Config.Bind("Keys", "ToggleVersusProfile", KeyCode.F9,
-                "On the title screen: enter the solo versus sandbox. In versus: save, leave any match, return to title.");
-            _keyStartRound = Config.Bind("Keys", "StartRound", KeyCode.F8,
-                "Solo sandbox only: start a round from brief.json.");
-            _keyViewLatest = Config.Bind("Keys", "ViewLatestSubmission", KeyCode.F7,
-                "In versus: load the most recent submitted dress into the photo studio.");
-            _keyNextRound = Config.Bind("Keys", "HostNextRound", KeyCode.F6,
-                "Match host: advance to the next judge once all dresses are in (until the judging screen exists).");
-            _keyLobby = Config.Bind("Keys", "OpenLobby", KeyCode.F10,
-                "On the title screen: open the multiplayer lobby (same as the Multiplayer button).");
             _minPlayers = Config.Bind("Multiplayer", "MinPlayers", 3,
                 "Minimum players to launch. Lower only for testing.");
 
-            BriefLoader.EnsureExampleBrief();
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
             Match.Hook();
             Scene = SceneManager.GetActiveScene().name;
@@ -64,7 +48,7 @@ namespace DressmakerVersus
             Scene = scene.name;
             if (Scene != SceneNames.TitleScreen) return;
 
-            // Every route to the title ends versus mode (F9, pause menu quit, failed load).
+            // Every route to the title ends versus mode (pause menu quit, failed load).
             VersusProfile.OnTitleScreen();
             StartCoroutine(TitleButton.Add());
             SteamLobby.EnsureHooked();
@@ -75,25 +59,14 @@ namespace DressmakerVersus
         {
             SteamLobby.EnsureHooked();
             Overlay.Update();
+            SewingClock.Update();
             LobbyWindow.Update();
-            JudgeBriefWindow.Update();
-
-            if (Scene == SceneNames.TitleScreen)
-            {
-                if (Input.GetKeyDown(_keyLobby.Value)) LobbyWindow.Open();
-                if (Input.GetKeyDown(_keyToggleVersus.Value) && !LobbyWindow.IsOpen && !Match.Active) VersusProfile.Enter();
-                return;
-            }
+            MatchMenu.Update();
 
             if (!VersusProfile.InGame) return;
             VersusProfile.EnsurePrepared();
             Match.InGameTick();
             Round.Tick();
-
-            if (Input.GetKeyDown(_keyToggleVersus.Value)) VersusProfile.Exit();
-            if (!Match.Active && Input.GetKeyDown(_keyStartRound.Value)) Round.StartFromBriefFile();
-            if (Input.GetKeyDown(_keyViewLatest.Value)) StartCoroutine(SubmissionViewer.ViewLatest());
-            if (Match.Active && Input.GetKeyDown(_keyNextRound.Value)) Match.HostNextRound();
         }
     }
 }
