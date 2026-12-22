@@ -77,18 +77,23 @@ namespace DressmakerVersus
     /// </summary>
     internal static class Overlay
     {
-        private static int _key = int.MinValue;
+        private static string _shown;
+        private static float _next;
         private static TMP_Text _label;
         private static GameObject _root;
 
-        /// <summary>Redraws only when the phase or round changes.</summary>
+        /// <summary>
+        /// Four times a second: the line says who everyone is waiting on, so it changes as dresses
+        /// and ballots come in, not only with the phase. Redraws only when the words change.
+        /// </summary>
         public static void Update()
         {
-            int key = VersusProfile.InGame ? (int)Match.Phase * 1000 + Match.RoundIndex : -1;
-            if (key == _key) return;
+            if (Time.unscaledTime < _next) return;
+            _next = Time.unscaledTime + 0.25f;
             if (_label == null && !Create()) return;
-            _key = key;
-            string text = key < 0 ? null : Match.PhaseTitle();
+            string text = VersusProfile.InGame ? Match.PhaseTitle() : null;
+            if (text == _shown) return;
+            _shown = text;
             _root.SetActive(text != null);
             if (text != null) _label.text = text;
         }
@@ -100,6 +105,8 @@ namespace DressmakerVersus
             _root = canvas.gameObject;
             _label = Theme.Pill(canvas.transform, "");
             Theme.Pin((RectTransform)_label.transform.parent, new Vector2(0.5f, 1f), new Vector2(0, -16));
+            _root.SetActive(false);
+            _shown = null;
             return true;
         }
 

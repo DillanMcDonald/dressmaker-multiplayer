@@ -34,12 +34,14 @@ namespace DressmakerVersus
         private static readonly List<CSteamID> _ranking = new List<CSteamID>();
         private static readonly Dictionary<CSteamID, TMP_Text> _badges = new Dictionary<CSteamID, TMP_Text>();
         private static TMP_Text _ballotStatus;
-        private static Button _send, _restart;
+        private static Button _send, _restart, _countNow;
         private static bool _ballotDirty;
-        private static int _ballotsSeen;
+        private static string _ballotKey;
+        private static float _nextBallotCheck;
 
         // Results view: the host's button or the waiting line, whoever is host right now.
         private static GameObject _hostButton, _waitLine;
+        private static TMP_Text _waitText;
 
         public static bool IsOpen => _canvas != null;
 
@@ -86,6 +88,7 @@ namespace DressmakerVersus
                 _hostButton.SetActive(Match.CanAdvance);
                 _waitLine.SetActive(!Match.CanAdvance);
             }
+            if (_waitText != null && _waitLine.activeSelf) _waitText.text = Match.WaitingLine() ?? "";
         }
 
         private static void Fill(List<(CSteamID id, RawImage pic)> waiting, Func<CSteamID, Texture> source)
@@ -119,6 +122,8 @@ namespace DressmakerVersus
             _body = Theme.Column(_panel, -1, 14);
             _ballotStatus = null;
             _hostButton = _waitLine = null;
+            _waitText = null;
+            _countNow = null;
             _photos.Clear();
             _faces.Clear();
         }
@@ -159,6 +164,8 @@ namespace DressmakerVersus
                 Theme.Sound("letterWhoosh");
                 Match.SendBallot(new List<CSteamID>(_ranking));
             }, 340, 76, 34);
+            // Once the host has voted, they needn't wait on someone who's wandered off.
+            _countNow = Theme.Button(foot, "Count the votes", Match.HostCountVotes, 340, 76, 30);
             _ballotDirty = true;
             RefreshBallot();
         }
@@ -198,25 +205,41 @@ namespace DressmakerVersus
             _ballotDirty = true;
         }
 
-        /// <summary>Redraws the badges and count only when the ranking or the ballots in have changed.</summary>
+        /// <summary>Redraws the badges when the ranking changes; the line under them four times a second (ballots, leavers, the vote's clock).</summary>
         private static void RefreshBallot()
         {
-            if (!_ballotDirty && _ballotsSeen == Match.Ballots.Count) return;
-            _ballotDirty = false;
-            _ballotsSeen = Match.Ballots.Count;
-            foreach (var kv in _badges)
+            if (_ballotDirty)
             {
-                int place = _ranking.IndexOf(kv.Key);
-                kv.Value.transform.parent.gameObject.SetActive(place >= 0);
-                if (place >= 0) kv.Value.text = Words.Ordinal(place + 1);
+                foreach (var kv in _badges)
+                {
+                    int place = _ranking.IndexOf(kv.Key);
+                    kv.Value.transform.parent.gameObject.SetActive(place >= 0);
+                    if (place >= 0) kv.Value.text = Words.Ordinal(place + 1);
+                }
             }
-            int total = Match.VoteOrder.Count, waiting = Match.Present.Count() - Match.Ballots.Count;
+            else if (Time.unscaledTime < _nextBallotCheck) return;
+            _nextBallotCheck = Time.unscaledTime + 0.25f;
+
+            int total = Match.VoteOrder.Count;
             bool voted = Match.HaveVoted;
-            _ballotStatus.text = voted
-                ? (waiting > 0 ? $"Vote sent! Waiting on {waiting} more..." : "Vote sent! Counting...")
+            string text = voted
+                ? Match.WaitingLine() ?? "Vote sent!"
                 : _ranking.Count == total ? "All ranked. Happy with it?" : $"Ranked {_ranking.Count} of {total}";
+            if (!voted && Match.VoteEndsAt > 0)
+            {
+                int left = Mathf.Max(0, Mathf.CeilToInt(Match.VoteEndsAt - Time.realtimeSinceStartup));
+                if (left <= 30) text += left > 0 ? $"  ·  {left}s left to vote" : "  ·  Voting's closed";
+            }
+            bool countNow = voted && SteamLobby.IsHost && Match.WaitingOn.Count > 0;
+            string key = text + countNow + _ranking.Count;
+            if (!_ballotDirty && key == _ballotKey) return;
+            _ballotDirty = false;
+            _ballotKey = key;
+            _ballotStatus.text = text;
             Theme.SetEnabled(_send, !voted && _ranking.Count == total);
             Theme.SetEnabled(_restart, !voted && _ranking.Count > 0);
+            _send.gameObject.SetActive(!countNow);
+            _countNow.gameObject.SetActive(countNow);
         }
 
         // ---------- round results ----------
@@ -268,9 +291,10 @@ namespace DressmakerVersus
             var foot = Theme.Row(_body, 24);
             Theme.Spacer(foot, 1, 0);
             _hostButton = Theme.Button(foot, last ? "Final results" : "Next round", Match.HostNextRound, 320, 72, 32).gameObject;
-            var wait = Theme.Text(foot, "Waiting for the host to carry on...", 28, align: TextAlignmentOptions.Right, singleLine: true, fit: true);
-            Theme.Size(wait, 520, 72);
+            var wait = Theme.Text(foot, Match.WaitingLine() ?? "", 28, align: TextAlignmentOptions.Right, singleLine: true, fit: true);
+            Theme.Size(wait, 640, 72);
             _waitLine = wait.gameObject;
+            _waitText = wait;
             _hostButton.SetActive(Match.CanAdvance);
             _waitLine.SetActive(!Match.CanAdvance);
 

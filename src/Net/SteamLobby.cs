@@ -61,8 +61,8 @@ namespace DressmakerVersus.Net
         public static event Action<CSteamID, string, JObject> MessageReceived;
         /// <summary>Raised whenever anything the menus show changes: members, settings, status, host.</summary>
         public static event Action Changed;
-        /// <summary>Raised when Steam hands the lobby to a different host (the old one left).</summary>
-        public static event Action OwnerChanged;
+        /// <summary>Raised when Steam hands the lobby to a different host (the old one left), with the old host.</summary>
+        public static event Action<CSteamID> OwnerChanged;
 
         private static readonly List<Member> _members = new List<Member>();
         private static CSteamID _pendingJoin = CSteamID.Nil;
@@ -222,7 +222,7 @@ namespace DressmakerVersus.Net
             }
             else Owner = CSteamID.Nil;
             SyncPresence();
-            if (oldOwner.IsValid() && Owner.IsValid() && Owner != oldOwner) OwnerChanged?.Invoke();
+            if (oldOwner.IsValid() && Owner.IsValid() && Owner != oldOwner) OwnerChanged?.Invoke(oldOwner);
             Changed?.Invoke();
         }
 
@@ -245,7 +245,11 @@ namespace DressmakerVersus.Net
             var id = new CSteamID(r.m_ulSteamIDLobby);
             if (r.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
             {
-                Status = $"Couldn't join that circle ({(EChatRoomEnterResponse)r.m_EChatRoomEnterResponse})";
+                var why = (EChatRoomEnterResponse)r.m_EChatRoomEnterResponse;
+                // Circles close their doors while a match runs (and when all eight chairs are taken).
+                Status = why == EChatRoomEnterResponse.k_EChatRoomEnterResponseNotAllowed || why == EChatRoomEnterResponse.k_EChatRoomEnterResponseFull
+                    ? "That circle is full or mid-match. Try again once their match is over."
+                    : $"Couldn't join that circle ({why})";
                 return;
             }
 

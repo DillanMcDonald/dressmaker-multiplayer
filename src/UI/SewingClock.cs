@@ -5,23 +5,43 @@ using UnityEngine.UI;
 namespace DressmakerVersus
 {
     /// <summary>
-    /// Pocket-watch in the top-left corner of the play area while a timed round runs: a ring that drains
+    /// Pocket-watch at the left edge of the play area while a timed round runs: a ring that drains
     /// with the time left, turning red for the last third (with a bump when it does) and ticking for the last ten seconds.
-    /// Everyone sees it.
+    /// Everyone sees it until their own dress is in; then the status bar says who's still sewing.
+    /// <para>
+    /// Where it sits: the workshop's HUD (GeneralCanvas) has the back button at the top-left (10..122 x 40..98 in
+    /// 1920x1080 units), the sketchbook's bookmark tabs just right of it (from x 123 along the top), the sidebar on
+    /// the right (x 1526 on) and the control hints along the bottom (y 988 on). The strip down the left edge, under
+    /// the back button and left of the sketchbook (x 0..123), is free in every workshop scene except the shop, whose
+    /// sign and filter button hang there; then the clock drops to the bottom-left corner instead. It never takes
+    /// clicks, and fades while the pointer is over it, so whatever is beneath stays usable.
+    /// </para>
     /// </summary>
     internal static class SewingClock
     {
         private const float PulseSeconds = 10f, BumpSeconds = 1.2f;
+        private const float Width = 112, Height = 150, Margin = 6;
         private static readonly Color Warn = new Color(0.93f, 0.47f, 0.36f);
 
         private static RectTransform _canvas, _safe, _root;
+        private static CanvasGroup _group;
         private static Image _fill;
         private static TMP_Text _time, _caption;
         private static Color _ink;
         private static int _shown = -1;
-        private static float _bumpStart = -10f;
+        private static string _shownCaption;
+        private static float _bumpStart = -10f, _nextPlace;
 
-        /// <summary>A short bounce to draw the eye (the one-third warning).</summary>
+        /// <summary>The spots it may sit in, best first: under the back button, then above the control hints.</summary>
+        private static readonly (Vector2 pin, Vector2 offset)[] Spots =
+        {
+            (new Vector2(0, 1), new Vector2(Margin, -108)),
+            (new Vector2(0, 0), new Vector2(Margin, 100)),
+        };
+        private static RectTransform[] _probes;
+        private static int _spot = -1;
+
+        /// <summary>A short bounce to draw the eye (the one-third warning, or time being called).</summary>
         public static void Pulse() => _bumpStart = Time.realtimeSinceStartup;
 
         public static void Update()
@@ -32,24 +52,35 @@ namespace DressmakerVersus
                 return;
             }
             if (_root == null && !Create()) return;
-            if (!_root.gameObject.activeSelf) _root.gameObject.SetActive(true);
+            if (!_root.gameObject.activeSelf)
+            {
+                _root.gameObject.SetActive(true);
+                _nextPlace = 0;
+            }
             FitPlayArea();
+            Place();
 
             bool warn = left <= total / 3f;
             _fill.fillAmount = Mathf.Clamp01(left / total);
             _fill.color = _time.color = warn ? Warn : _ink;
 
             int secs = Mathf.CeilToInt(left);
-            if (secs != _shown)
+            string caption = Round.Current != null && Round.Current.submitting ? "Handing in" : secs == 0 ? "Time's up!" : warn ? "Hurry!" : "Sewing time";
+            if (secs != _shown || caption != _shownCaption)
             {
                 _shown = secs;
+                _shownCaption = caption;
                 _time.text = $"{secs / 60}:{secs % 60:00}";
-                _caption.text = secs == 0 ? "Time's up!" : warn ? "Hurry!" : "Sewing time";
+                _caption.text = caption;
             }
             float pulse = left > 0 && left <= PulseSeconds ? 0.08f * Mathf.Abs(Mathf.Sin(left * Mathf.PI)) : 0f;
             float bump = Time.realtimeSinceStartup - _bumpStart;
             if (bump < BumpSeconds) pulse = Mathf.Max(pulse, 0.18f * Mathf.Sin(bump / BumpSeconds * Mathf.PI));
             _root.localScale = Vector3.one * (1f + pulse);
+
+            // See-through under the pointer, so it never hides what's beneath.
+            bool over = RectTransformUtility.RectangleContainsScreenPoint(_root, Input.mousePosition, null);
+            _group.alpha = Mathf.MoveTowards(_group.alpha, over ? 0.2f : 1f, Time.unscaledDeltaTime * 5f);
         }
 
         private static bool Create()
@@ -60,39 +91,52 @@ namespace DressmakerVersus
             _safe = Theme.NewRect("PlayArea", _canvas);
             Theme.Pin(_safe, new Vector2(0.5f, 0.5f), Vector2.zero);
 
-            _root = Theme.Tab(_safe, out _caption);
-            Theme.Pin(_root, new Vector2(0, 1), new Vector2(24, -16));
-            _root.sizeDelta = new Vector2(200, 84);
-            _ink = _caption.color;
+            _probes = new RectTransform[Spots.Length];
+            for (int i = 0; i < Spots.Length; i++)
+            {
+                _probes[i] = Theme.NewRect("Spot" + i, _safe);
+                Theme.Pin(_probes[i], Spots[i].pin, Spots[i].offset);
+                _probes[i].sizeDelta = new Vector2(Width, Height);
+            }
 
-            // Watch face: faint track under a ring that empties anticlockwise from twelve o'clock.
+            _root = Theme.Tab(_safe, out _caption);
+            _root.sizeDelta = new Vector2(Width, Height);
+            _group = _root.gameObject.AddComponent<CanvasGroup>();
+            _group.blocksRaycasts = _group.interactable = false;
+            _ink = _caption.color;
+            _spot = -1;
+
+            // Watch face on top: faint track under a ring that empties anticlockwise from twelve o'clock.
             var ring = Ring();
             var track = Theme.NewRect("Track", _root).gameObject.AddComponent<Image>();
-            Place(track.rectTransform, ring, new Color(_ink.r, _ink.g, _ink.b, 0.22f));
+            Face(track.rectTransform, ring, new Color(_ink.r, _ink.g, _ink.b, 0.22f));
             _fill = Theme.NewRect("Fill", _root).gameObject.AddComponent<Image>();
-            Place(_fill.rectTransform, ring, _ink);
+            Face(_fill.rectTransform, ring, _ink);
             _fill.type = Image.Type.Filled;
             _fill.fillMethod = Image.FillMethod.Radial360;
             _fill.fillOrigin = (int)Image.Origin360.Top;
             _fill.fillClockwise = false;
 
-            Theme.Pin(_caption.rectTransform, new Vector2(0, 1), new Vector2(84, -10));
-            _caption.rectTransform.sizeDelta = new Vector2(104, 26);
-            _caption.fontSize = 18;
-            _caption.alignment = TextAlignmentOptions.Left;
-
+            // Time under the face, then a word on what's happening.
             _time = Object.Instantiate(_caption, _root);
-            Theme.Pin(_time.rectTransform, new Vector2(0, 0), new Vector2(84, 8));
-            _time.rectTransform.sizeDelta = new Vector2(104, 46);
-            _time.fontSize = 38;
+            Theme.Pin(_time.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 30));
+            _time.rectTransform.sizeDelta = new Vector2(Width - 8, 42);
+            _time.fontSize = 34;
+            _time.alignment = TextAlignmentOptions.Center;
+
+            Theme.Pin(_caption.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 8));
+            _caption.rectTransform.sizeDelta = new Vector2(Width - 8, 24);
+            _caption.fontSize = 17;
+            _caption.alignment = TextAlignmentOptions.Center;
             _shown = -1;
+            _shownCaption = null;
             return true;
         }
 
-        private static void Place(RectTransform rt, Sprite sprite, Color color)
+        private static void Face(RectTransform rt, Sprite sprite, Color color)
         {
-            Theme.Pin(rt, new Vector2(0, 0.5f), new Vector2(16, 0));
-            rt.sizeDelta = new Vector2(56, 56);
+            Theme.Pin(rt, new Vector2(0.5f, 1), new Vector2(0, -12));
+            rt.sizeDelta = new Vector2(60, 60);
             var img = rt.GetComponent<Image>();
             img.sprite = sprite;
             img.color = color;
@@ -104,6 +148,53 @@ namespace DressmakerVersus
         {
             var r = _canvas.rect;
             _safe.sizeDelta = new Vector2(Mathf.Min(r.width, r.height * 16f / 9f), r.height);
+        }
+
+        private static readonly Vector3[] Corners = new Vector3[4];
+
+        /// <summary>Once a second: the first spot with none of the game's buttons under it (scenes and popups change what's where).</summary>
+        private static void Place()
+        {
+            if (Time.unscaledTime < _nextPlace) return;
+            _nextPlace = Time.unscaledTime + 1f;
+            int best = 0;
+            for (int i = 0; i < Spots.Length; i++)
+            {
+                if (Covers(ScreenRect(_probes[i], null))) continue;
+                best = i;
+                break;
+            }
+            if (best == _spot) return;
+            _spot = best;
+            Theme.Pin(_root, Spots[best].pin, Spots[best].offset);
+            _root.pivot = new Vector2(0.5f, 0.5f); // grow from the middle when it pulses
+            _root.anchoredPosition += new Vector2(Width / 2, Spots[best].pin.y > 0.5f ? -Height / 2 : Height / 2);
+        }
+
+        private static Rect ScreenRect(RectTransform rt, Camera cam)
+        {
+            rt.GetWorldCorners(Corners);
+            Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, Corners[0]), b = RectTransformUtility.WorldToScreenPoint(cam, Corners[2]);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+        }
+
+        /// <summary>Would a clock here sit on one of the game's live buttons? Our own menus don't count.</summary>
+        private static bool Covers(Rect spot)
+        {
+            var all = Selectable.allSelectablesArray;
+            foreach (var s in all)
+            {
+                if (s == null || !s.isActiveAndEnabled || !s.interactable) continue;
+                var canvas = s.GetComponentInParent<Canvas>();
+                if (canvas == null) continue;
+                var root = canvas.rootCanvas;
+                if (root.name.StartsWith("DressmakerVersus.")) continue;
+                var cam = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+                var r = ScreenRect((RectTransform)s.transform, cam);
+                if (r.width < 1 || r.height < 1) continue;
+                if (r.Overlaps(spot)) return true;
+            }
+            return false;
         }
 
         private static Sprite _ring;
