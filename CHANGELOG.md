@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.6.0)
+## 0.6.0
 
 Everyone in a match needs this version: photos and catch-ups travel in a new form.
 
