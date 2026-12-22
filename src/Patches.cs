@@ -40,7 +40,21 @@ namespace DressmakerVersus
         }
     }
 
-    /// <summary>Gold can only go down during a round, so the wallet is a hard cost cap. Every gold gain goes through AddGold.</summary>
+    /// <summary>
+    /// The versus save never completes a quest, so the game always treats it as the first-ever quest and would grey
+    /// out every station (the shop included) until the desk bell is rung. Tutorials are skipped there, so keep them usable.
+    /// </summary>
+    [HarmonyPatch(typeof(TutorialManager), nameof(TutorialManager.EnableAllButtons))]
+    internal static class StationButtonsPatch
+    {
+        private static bool Prefix(bool enabled) => enabled || !VersusProfile.Active;
+    }
+
+    /// <summary>
+    /// Gold can only go down during a round, so the wallet is a hard cost cap. Every gold gain goes through AddGold
+    /// (commission and mail-order payouts, dress sales, story rewards); there is no sell-back of materials, and
+    /// accessories taken off a dress return to the inventory, not the wallet. Round.Start sets the wallet before the round begins.
+    /// </summary>
     [HarmonyPatch(typeof(GameManager), nameof(GameManager.AddGold))]
     internal static class AddGoldPatch
     {
