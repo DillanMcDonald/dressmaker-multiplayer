@@ -33,6 +33,7 @@ namespace DressmakerVersus
             Log = Logger;
             DataDir = Path.Combine(Paths.BepInExRootPath, "DressmakerMultiplayer");
             MigrateFromVersus();
+            Updater.CleanUp();
             Directory.CreateDirectory(DataDir);
 
             _minPlayers = Config.Bind("Multiplayer", "MinPlayers", 2,
