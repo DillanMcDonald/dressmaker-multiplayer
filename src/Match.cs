@@ -57,7 +57,8 @@ namespace DressmakerVersus
         /// <summary>After the sewing clock runs out: time to name, photograph and send a dress before the vote starts without it.</summary>
         private const float HandInGraceSeconds = 45f;
         /// <summary>A client whose own hand-in has stalled this long after time's up sends an empty one, so the host isn't left waiting.</summary>
-        private const float GiveUpSeconds = 35f;
+        // After Round's own forced hand-in (name grace 20 s + ~13 s), before the host's 45 s cut-off.
+        private const float GiveUpSeconds = 42f;
         /// <summary>A hand-in that's past the naming card should finish within a frame or two; this long means it broke.</summary>
         private const float StallSeconds = 15f;
         /// <summary>Voting time in timed matches; a few seconds more are allowed for ballots in flight.</summary>
