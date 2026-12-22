@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
 
 - **Shuffle it all** (and the brief you start from) now picks a client too, and the style must-haves are that client's own styles. Stricter briefs ask for more of them.
 
