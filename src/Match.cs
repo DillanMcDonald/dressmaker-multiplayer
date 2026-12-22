@@ -176,6 +176,7 @@ namespace DressmakerVersus
             RoundIndex = -1;
             SetterOrder.Clear();
             Laps = 1;
+            TestSeed.Reset();
             Round.Savings = 0;
             Totals.Clear();
             foreach (var r in History) if (r.photo != null) Object.Destroy(r.photo);
@@ -190,7 +191,7 @@ namespace DressmakerVersus
         private static void ResetRound()
         {
             Submissions.Clear();
-            foreach (var t in Photos.Values) if (t != null) Object.Destroy(t);
+            foreach (var t in Photos.Values) if (t != null && !History.Any(r => r.photo == t)) Object.Destroy(t); // the winners' live on in the look back
             Photos.Clear();
             VoteOrder.Clear();
             Ballots.Clear();
@@ -745,7 +746,7 @@ namespace DressmakerVersus
                 winnerPoints = winner.points,
             };
             if (CurrentBrief?.requirements != null) rec.mustHaves.AddRange(CurrentBrief.requirements.Select(BriefLoader.Describe));
-            if (Photos.TryGetValue(winner.id, out var photo)) { rec.photo = photo; Photos.Remove(winner.id); }
+            if (Photos.TryGetValue(winner.id, out var photo)) rec.photo = photo; // still shown on this round's results
             History.Add(rec);
         }
 

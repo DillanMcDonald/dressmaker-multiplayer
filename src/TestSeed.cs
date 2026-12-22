@@ -1,0 +1,45 @@
+﻿using BepInEx.Configuration;
+using HarmonyLib;
+
+namespace DressmakerVersus
+{
+    /// <summary>
+    /// Repeatable test runs. With Testing.Seed set, the random generator is re-seeded right before each random
+    /// pick that decides what's on screen (the brief's defaults, the sketchbook's starting patterns, a new
+    /// dress's measurements), from the seed and a per-match counter. A recorded run then replays onto the same
+    /// screens, however many other random calls (the cat, particles) happen in between. Off (0) for players.
+    /// </summary>
+    internal static class TestSeed
+    {
+        private static ConfigEntry<int> _seed;
+        private static int _picks;
+
+        public static void Bind(ConfigFile config) =>
+            _seed = config.Bind("Testing", "Seed", 0,
+                "Nonzero makes briefs and starting patterns repeat exactly, for recorded test runs. Leave 0 to play.");
+
+        public static bool On => _seed != null && _seed.Value != 0;
+
+        /// <summary>A new match starts the sequence over.</summary>
+        public static void Reset() => _picks = 0;
+
+        public static void Next(string what)
+        {
+            if (!On) return;
+            UnityEngine.Random.InitState(unchecked(_seed.Value * 7919 + _picks++));
+            Plugin.Log.LogInfo($"Test seed: {what} (pick {_picks})");
+        }
+    }
+
+    [HarmonyPatch(typeof(Sketchbook), nameof(Sketchbook.RandomiseComponents))]
+    internal static class SeedSketchbookPatch
+    {
+        private static void Prefix() { if (VersusProfile.Active) TestSeed.Next("starting patterns"); }
+    }
+
+    [HarmonyPatch(typeof(Dress), nameof(Dress.Initialize))]
+    internal static class SeedMeasurementsPatch
+    {
+        private static void Prefix(bool newDress) { if (newDress && VersusProfile.Active) TestSeed.Next("new dress"); }
+    }
+}

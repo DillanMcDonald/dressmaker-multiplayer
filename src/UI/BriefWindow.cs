@@ -89,6 +89,7 @@ namespace DressmakerVersus
 
         private static void AddRandomExtra()
         {
+            TestSeed.Next("extra must-have");
             var have = new HashSet<string>(_objectives.Select(o => o.type));
             for (int i = 0; i < 10; i++)
             {

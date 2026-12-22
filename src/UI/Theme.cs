@@ -556,6 +556,16 @@ namespace DressmakerVersus
         {
             pic.texture = texture;
             pic.color = texture == null ? new Color(0, 0, 0, 0.15f) : Color.white;
+            // Fill the frame without stretching: scale to cover it and let the rounded mask crop the overflow.
+            var fit = pic.GetComponent<AspectRatioFitter>();
+            if (fit == null) fit = pic.gameObject.AddComponent<AspectRatioFitter>();
+            fit.enabled = texture != null && texture.height > 0;
+            if (fit.enabled)
+            {
+                fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                fit.aspectRatio = texture.width / (float)texture.height;
+            }
+            else Stretch(pic.rectTransform);
             var caption = HolderOf(pic).Find("Caption");
             if (caption != null) caption.gameObject.SetActive(texture == null);
         }

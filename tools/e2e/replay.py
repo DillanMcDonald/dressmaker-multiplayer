@@ -17,12 +17,24 @@ import time
 
 from pynput import keyboard, mouse
 
+import gamecfg
+
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
 
 
 def game_window():
     return user32.FindWindowW(None, "Dressmaker")
+
+
+def move_to(x, y):
+    """Move the pointer as real mouse input. SetCursorPos (pynput's position setter) only teleports
+    the cursor; Unity's Input System never sees a move, so drags such as the shop's metre slider fail."""
+    vx, vy = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)  # virtual desktop origin
+    vw, vh = user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)  # and size
+    nx = round((x - vx) * 65535 / max(1, vw - 1))
+    ny = round((y - vy) * 65535 / max(1, vh - 1))
+    user32.mouse_event(0x0001 | 0x8000 | 0x4000, nx, ny, 0, None)  # MOVE | ABSOLUTE | VIRTUALDESK
 
 
 def client_rect(hwnd):
@@ -51,6 +63,9 @@ def main():
     if not hwnd:
         sys.exit("Dressmaker window not found.")
     _, _, w, h = client_rect(hwnd)
+    if header.get("seed", 0) != gamecfg.test_seed():
+        sys.exit(f"The recording was made with Testing.Seed = {header.get('seed', 0)}, but the mod's config has "
+                 f"{gamecfg.test_seed()}. Set it to match and restart the game.")
     if [w, h] != header["client"]:
         sys.exit(f"Game window is {w}x{h} but the recording was made at {header['client'][0]}x{header['client'][1]}.")
 
@@ -94,7 +109,7 @@ def main():
                 break
             kind = e["e"]
             if kind in ("move", "down", "up", "scroll"):
-                ms.position = to_screen(e["x"], e["y"])
+                move_to(*to_screen(e["x"], e["y"]))
             if kind == "down":
                 b = getattr(mouse.Button, e["b"]); ms.press(b); held_buttons.add(b)
             elif kind == "up":

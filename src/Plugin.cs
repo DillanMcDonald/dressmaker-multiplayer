@@ -38,6 +38,7 @@ namespace DressmakerVersus
 
             _minPlayers = Config.Bind("Multiplayer", "MinPlayers", 2,
                 "Minimum players to launch. Lower only for testing.");
+            TestSeed.Bind(Config);
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
             Match.Hook();

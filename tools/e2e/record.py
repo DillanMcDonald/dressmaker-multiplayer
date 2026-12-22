@@ -18,6 +18,8 @@ import time
 
 from pynput import keyboard, mouse
 
+import gamecfg
+
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
 
@@ -51,7 +53,11 @@ def main():
     ox, oy, w, h = client_rect(hwnd)
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     out = open(args.output, "w", encoding="utf-8")
-    out.write(json.dumps({"header": True, "client": [w, h], "started": time.strftime("%Y-%m-%d %H:%M:%S")}) + "\n")
+    seed = gamecfg.test_seed()
+    if not seed:
+        print("Warning: Testing.Seed is 0, so briefs and starting patterns are random and this recording won't replay "
+              "reliably. Set it in the mod's config and restart the game first.", flush=True)
+    out.write(json.dumps({"header": True, "client": [w, h], "seed": seed, "started": time.strftime("%Y-%m-%d %H:%M:%S")}) + "\n")
     out.flush()
 
     lock = threading.Lock()
@@ -81,8 +87,14 @@ def main():
         lx, ly = local(x, y)
         emit({"e": "move", "x": lx, "y": ly})
 
+    def over_game(x, y):
+        # The click that brings the game to the front lands before it is in front: count it too.
+        user32.WindowFromPoint.restype = user32.GetAncestor.restype = wt.HWND
+        h = user32.WindowFromPoint(wt.POINT(x, y))
+        return h and user32.GetAncestor(h, 2) == hwnd  # GA_ROOT
+
     def on_click(x, y, button, pressed):
-        if not front():
+        if not (front() or (pressed and over_game(x, y))):
             return
         lx, ly = local(x, y)
         emit({"e": "down" if pressed else "up", "x": lx, "y": ly, "b": button.name})

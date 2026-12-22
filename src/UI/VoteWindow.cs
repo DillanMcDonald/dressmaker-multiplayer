@@ -279,7 +279,7 @@ namespace DressmakerVersus
                 var row = Theme.Row(list, 14);
                 Theme.Size(row, -1, 78);
                 Theme.Size(Theme.Text(row, Words.Ordinal(s.place), 34, singleLine: true, fit: true), 70, 78);
-                DressPicture(row, s.id, 128, 72, caption: false);
+                Picture(_faces, row, s.id, FriendLobbies.Avatar(s.id), 64);
                 Theme.Size(Theme.Text(row, $"{Match.DressName(s.id)}  <size=70%>{SteamLobby.Name(s.id)}</size>", 30, singleLine: true, fit: true), -1, 78, 1);
                 Theme.Size(Theme.Text(row, PointsShort(s.id), 28, align: TextAlignmentOptions.Right, singleLine: true, fit: true), 120, 78);
                 var total = Theme.Text(row, Match.TotalOf(s.id) + " total", 24, body: true, align: TextAlignmentOptions.Right, singleLine: true, fit: true);
