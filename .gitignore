@@ -6,3 +6,5 @@ build/
 .claude/
 lib/refs/
 tools/e2e/recordings/
+__pycache__/
+*.pyc
