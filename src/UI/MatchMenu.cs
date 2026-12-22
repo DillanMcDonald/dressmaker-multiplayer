@@ -21,7 +21,7 @@ namespace DressmakerVersus
         private static RectTransform _body;
         private static TMP_Text _status;
         private static RectTransform _players;
-        private static Button _nextRound;
+        private static Button _hostAction;
         private static float _nextRefresh;
 
         public static bool IsOpen => _canvas != null;
@@ -81,7 +81,8 @@ namespace DressmakerVersus
             Theme.Spacer(right, 0, 1);
             Theme.Button(right, "Back to sewing", Close, 420, 76, 34);
             Theme.Button(right, "Settings", OpenSettings, 420, 64, 30);
-            _nextRound = Theme.Button(right, "Next round", () => { Match.HostNextRound(); Close(); }, 420, 64, 30);
+            // The host's way on when the table is waiting: skip a brief, call time, count the votes, next round.
+            _hostAction = Theme.Button(right, "Next round", RunHostAction, 420, 64, 30);
             Theme.Button(right, "Leave the circle", () => Confirm(
                 "Leave the circle?",
                 "You'll head back to the title screen and the others will carry on without you. " +
@@ -99,10 +100,13 @@ namespace DressmakerVersus
         private static void Refresh()
         {
             _status.text = Match.StatusLine() ?? "";
-            bool canAdvance = Match.CanAdvance;
-            _nextRound.gameObject.SetActive(SteamLobby.IsHost);
-            Theme.SetEnabled(_nextRound, canAdvance);
-            Theme.SetLabel(_nextRound, canAdvance ? "Next round" : "Next round (after the vote)");
+            var action = Match.HostAction();
+            _hostAction.gameObject.SetActive(action != null);
+            if (action != null)
+            {
+                Theme.SetEnabled(_hostAction, action.Value.enabled);
+                Theme.SetLabel(_hostAction, action.Value.label);
+            }
 
             _players.DestroyChildren();
             foreach (var id in Match.SetterOrder)
@@ -120,12 +124,21 @@ namespace DressmakerVersus
             }
         }
 
+        private static void RunHostAction()
+        {
+            var action = Match.HostAction();
+            if (action == null || !action.Value.enabled) return;
+            var (_, _, title, text, act) = action.Value;
+            if (title == null) { act(); Close(); return; }
+            Confirm(title, text, "Yes", () => { act(); Close(); });
+        }
+
         private static string PlayerState(CSteamID id)
         {
             if (SteamLobby.Find(id) == null) return "Left";
             switch (Match.Phase)
             {
-                case MatchPhase.Loading: return "Arriving";
+                case MatchPhase.Loading: return SteamLobby.Find(id).inGame ? "Here" : "Arriving";
                 case MatchPhase.Briefing: return id == Match.Setter ? "Setting the brief" : "Waiting";
                 case MatchPhase.Designing: return Match.Submissions.ContainsKey(id) ? "Dress is in" : "Sewing";
                 case MatchPhase.Voting: return Match.Ballots.ContainsKey(id) ? "Voted" : "Voting";

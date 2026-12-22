@@ -30,6 +30,9 @@ namespace DressmakerVersus
 
         private const float PanelHeight = 900;
 
+        /// <summary>Open, or hidden to the button under the status bar.</summary>
+        public static bool IsOpen => _canvas != null;
+
         public static void Open()
         {
             _themes = BriefLoader.Themes;

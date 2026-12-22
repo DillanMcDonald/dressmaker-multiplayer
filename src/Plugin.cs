@@ -82,6 +82,7 @@ namespace DressmakerVersus
             SteamLobby.EnsureHooked();
             PhotoShare.EnsureHooked();
             PhotoShare.Poll();
+            Match.Tick();
             Overlay.Update();
             SewingClock.Update();
             LobbyWindow.Update();
