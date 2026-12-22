@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- **Ready** in the lobby now keeps the game's own brown outline while you're ready, instead of a ring that was hard to see.
+- The multiplayer intro mentions who the dress is for, matching the new Client picker.
+
 ## 0.5.0
 
 Everyone in a match needs this version: the brief is sent in a new form, and the lobby offers an update to anyone still on 0.4.0.
