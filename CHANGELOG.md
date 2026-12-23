@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.2
 
 Works alongside 0.9.1: nothing here changes what players send each other.
 
