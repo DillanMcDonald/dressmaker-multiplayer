@@ -84,6 +84,13 @@ namespace DressmakerVersus
             return t != null && t.lobby == lobby.m_SteamID ? t.savings : 0;
         }
 
+        /// <summary>Whether the game closed during this very match (so the inventory on disk is from it).</summary>
+        public static bool WasIn(CSteamID lobby)
+        {
+            var t = Load();
+            return t != null && t.lobby == lobby.m_SteamID;
+        }
+
         /// <summary>A join failed: if it was our rejoin, the match is gone, so stop trying.</summary>
         public static void OnJoinFailed(CSteamID lobby, string why)
         {

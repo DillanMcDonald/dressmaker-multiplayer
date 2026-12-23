@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DressmakerVersus.Net;
 using Framework;
 using HarmonyLib;
 using Newtonsoft.Json;
@@ -71,6 +72,10 @@ namespace DressmakerVersus
 
         /// <summary>Gold left unspent at the last submission; added to the next round's budget. Reset when a match starts.</summary>
         public static int Savings;
+
+        /// <summary>The match (lobby) whose fabric and accessories the workshop holds. Leftovers carry from round to round
+        /// within one match; the first round of any other match starts with an empty workshop.</summary>
+        public static ulong? InventoryMatch;
         public static string SubmissionsDir => Path.Combine(Plugin.DataDir, "submissions");
 
         /// <summary>Raised after a submission is written: (result, folder).</summary>
@@ -94,15 +99,21 @@ namespace DressmakerVersus
             var gm = GM;
             var pp = PlayerProgress.Current;
 
-            // Fresh workshop: no leftover commissions, fabric, accessories or cut pieces.
+            // Clean desk: no leftover commissions or cut pieces. Fabric and accessories bought earlier in this match
+            // stay in the inventory; a new match starts with none.
             // Gold = this round's budget plus whatever was saved in earlier rounds.
             // Done before Current is set, because the round's patches block gold gains and new commissions.
             if (gm.activeDress != null) gm.ClearDress();
             pp.activeCommissions.Clear();
             pp.activeCommissionIndex = -1;
-            pp.ownedFabricPieces.Clear();
-            pp.ownedAccessories.Clear();
             pp.cutouts.Clear();
+            ulong match = SteamLobby.Lobby.m_SteamID;
+            if (InventoryMatch != match)
+            {
+                pp.ownedFabricPieces.Clear();
+                pp.ownedAccessories.Clear();
+                InventoryMatch = match;
+            }
             int saved = Mathf.Max(0, Savings);
             int wallet = Mathf.Max(0, spec.costCap) + saved;
             pp.gold = wallet;
@@ -445,9 +456,62 @@ namespace DressmakerVersus
             Plugin.Log.LogInfo($"Submission saved to {dir}: {result.objectivesMet}/{result.objectivesTotal} objectives, " +
                                $"spent {result.goldSpent}/{round.wallet}, photo={result.hasPhoto}, name=\"{result.dressName}\"");
 
+            Try("file the dress in the notebook", () => FileInNotebook(round, result, photo));
             Cleanup(round);
             try { Submitted?.Invoke(result, dir); } // the match says "handed in", with these numbers
             catch (Exception e) { Plugin.Log.LogError("Submitted handler failed: " + e); }
+        }
+
+        /// <summary>
+        /// Keep the dress in the multiplayer save's sketchbook, the way the game keeps a finished mail order, so the
+        /// notebook's past pages (and "My dresses" on the title screen) show this player's multiplayer dresses with
+        /// their photo and brief. Only ever runs on the multiplayer profile.
+        /// </summary>
+        private static void FileInNotebook(RoundState round, SubmissionResult result, byte[] photo)
+        {
+            if (!VersusProfile.Active || !result.hasDress) return;
+            var pp = PlayerProgress.Current;
+            var quest = round.quest ?? pp.currentQuestState;
+            var state = GM.activeDress?.state ?? (result.dressJson != null ? DressJson.Read(result.dressJson) : null);
+            if (pp == null || quest == null || state == null) return;
+            if (!pp.activeCommissions.Contains(quest)) pp.activeCommissions.Add(quest); // SealAndRecord takes it from there
+            quest.dress = state;
+            quest.outcome = QuestDefinition.QuestOutcome.Succeeded;
+            var record = pp.SealAndRecord(quest);
+            if (!string.IsNullOrEmpty(result.dressName)) record.customName = result.dressName;
+            var thumb = photo != null ? Shrink(photo, 768) : null;
+            if (thumb != null) FileSystem.WriteBinaryFile(SaveFiles.ThumbnailPath(PlayerProgress.CurrentSlot, record.id), thumb);
+            Plugin.Log.LogInfo($"Dress filed in the multiplayer notebook ({pp.completedQuests.Count} so far).");
+        }
+
+        /// <summary>The photo at most <paramref name="max"/> pixels across, as PNG (the studio shot is several MB at full size).</summary>
+        private static byte[] Shrink(byte[] png, int max)
+        {
+            var src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            RenderTexture rt = null;
+            try
+            {
+                if (!src.LoadImage(png)) return null;
+                if (src.width <= max && src.height <= max) return png;
+                float k = (float)max / Mathf.Max(src.width, src.height);
+                int w = Mathf.RoundToInt(src.width * k), h = Mathf.RoundToInt(src.height * k);
+                rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+                Graphics.Blit(src, rt);
+                var prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                var dst = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                dst.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                dst.Apply();
+                RenderTexture.active = prev;
+                var bytes = dst.EncodeToPNG();
+                UnityEngine.Object.Destroy(dst);
+                return bytes;
+            }
+            finally
+            {
+                if (rt != null) RenderTexture.ReleaseTemporary(rt);
+                UnityEngine.Object.Destroy(src);
+            }
         }
 
         /// <summary>Test only: a saved submission's dress, scores and photo in place of an empty dress.</summary>

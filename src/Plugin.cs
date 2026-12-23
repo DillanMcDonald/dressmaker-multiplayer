@@ -72,6 +72,7 @@ namespace DressmakerVersus
 
             // Every route to the title ends versus mode (pause menu quit, failed load).
             VersusProfile.OnTitleScreen();
+            Gallery.OnTitleScreen();
             StartCoroutine(TitleButton.Add());
             SteamLobby.EnsureHooked();
             SteamLobby.JoinPending();
@@ -98,6 +99,7 @@ namespace DressmakerVersus
             VersusProfile.EnsurePrepared();
             Match.InGameTick();
             Round.Tick();
+            Gallery.Tick();
         }
     }
 }

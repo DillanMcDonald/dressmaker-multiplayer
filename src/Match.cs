@@ -471,6 +471,7 @@ namespace DressmakerVersus
             var myDress = DressJsons.GetValueOrDefault(SteamLobby.Me);
             var myStudio = DressStudios.TryGetValue(SteamLobby.Me, out var studio) ? studio : (-1, -1);
             int savings = wasActive ? Round.Savings : Rejoin.SavedGold(SteamLobby.Lobby);
+            if (!wasActive && Rejoin.WasIn(SteamLobby.Lobby)) Round.InventoryMatch = SteamLobby.Lobby.m_SteamID;
             var held = _held.ToList();
             var heldPhotos = _heldPhotos.ToList();
             bool resync = _resyncing;
@@ -753,7 +754,8 @@ namespace DressmakerVersus
                     bool roomy = !TryGetHostClock(out float left) || left > CallTimeSeconds + 1;
                     return (roomy ? "Call time" : "Time's nearly up", roomy, "Call time?",
                         $"Everyone gets {Words.Plural(CallTimeSeconds / 60, "minute")} to finish and hand in, then it's time to vote.", HostCallTime);
-                case MatchPhase.Voting:
+                // Timed matches close the vote on the clock; untimed ones have no clock, so the host can end a stalled vote.
+                case MatchPhase.Voting when VoteEndsAt <= 0:
                     return ("Count the votes", Ballots.Count > 0, "Count the votes now?",
                         "Anyone who hasn't voted yet won't get a say this round.", HostCountVotes);
                 case MatchPhase.Results:

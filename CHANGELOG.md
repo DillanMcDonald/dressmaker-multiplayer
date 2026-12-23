@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Works alongside 0.9.1: nothing here changes what players send each other.
+
+**My dresses**
+- Every dress you hand in is kept in the multiplayer save's own sketchbook, on the game's past-dress pages: photo, brief, scores and the mannequin to turn. Story dresses never appear there, and multiplayer dresses never appear in the story game.
+- A new **My dresses** button on the Multiplayer screen opens that sketchbook at your newest dress. Photo Mode shows it in the studio in 3D; closing the sketchbook goes back to the title screen.
+
+**Rounds**
+- Fabric and accessories you bought but didn't use stay in your inventory for the rest of the match. A new match starts with none.
+- The voting screen no longer has a "Count the votes" button. In timed matches the clock closes the vote; in untimed matches the host can still count early from the match menu, so one idle player can't hold everyone up.
+
 ## 0.9.1
 
 Everyone in a match needs this version: dresses now carry their studio backdrop.

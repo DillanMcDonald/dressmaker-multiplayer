@@ -140,6 +140,16 @@ namespace DressmakerVersus
             var choices = Theme.Row(_body, 48);
             Theme.Button(choices, "Host a sewing circle", SteamLobby.Create, 470, 84, 36);
             Theme.Button(choices, "Join a friend's circle", () => _browsing = true, 470, 84, 36);
+            Theme.Button(choices, "My dresses", () =>
+            {
+                if (!Gallery.HasDresses())
+                {
+                    if (_joinStatus != null) _joinStatus.text = "No multiplayer dresses yet. They'll be here after your first Dress-Off.";
+                    return;
+                }
+                Close();
+                Gallery.Open();
+            }, 330, 84, 36);
             _joinStatus = Theme.Text(_body, "", 28, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
             Theme.Size(_joinStatus, -1, 40);
             Theme.Spacer(_body, 0, 1);

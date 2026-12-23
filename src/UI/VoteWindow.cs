@@ -33,7 +33,7 @@ namespace DressmakerVersus
         private static readonly List<CSteamID> _ranking = new List<CSteamID>();
         private static readonly Dictionary<CSteamID, RectTransform> _badges = new Dictionary<CSteamID, RectTransform>();
         private static TMP_Text _ballotStatus;
-        private static Button _send, _restart, _countNow;
+        private static Button _send, _restart;
         private static bool _ballotDirty;
         private static string _ballotKey;
         private static float _nextBallotCheck;
@@ -124,7 +124,6 @@ namespace DressmakerVersus
             _ballotStatus = null;
             _hostButton = _waitLine = null;
             _waitText = null;
-            _countNow = null;
             _prompt = null;
             _slots.Clear();
             _views.Clear();
@@ -228,8 +227,6 @@ namespace DressmakerVersus
                 Theme.Sound("letterWhoosh");
                 Match.SendBallot(new List<CSteamID>(_ranking));
             }, 340, 76, 34);
-            // Once the host has voted, they needn't wait on someone who's wandered off.
-            _countNow = Theme.Button(foot, "Count the votes", Match.HostCountVotes, 340, 76, 30);
             _ballotDirty = true;
             _viewsKey = null;
             RefreshBallot();
@@ -432,8 +429,7 @@ namespace DressmakerVersus
                 int left = Mathf.Max(0, Mathf.CeilToInt(Match.VoteEndsAt - Time.realtimeSinceStartup));
                 text = left > 0 ? $"{left / 60}:{left % 60:00} left to vote" : "Voting's closed";
             }
-            bool countNow = voted && SteamLobby.IsHost && Match.WaitingOn.Count > 0;
-            string key = text + countNow + _ranking.Count + voted;
+            string key = text + _ranking.Count + voted;
             if (!_ballotDirty && key == _ballotKey) return;
             _ballotDirty = false;
             _ballotKey = key;
@@ -441,8 +437,6 @@ namespace DressmakerVersus
             _prompt.text = Prompt(_ranking.Count, total);
             Theme.SetEnabled(_send, !voted && _ranking.Count == total);
             Theme.SetEnabled(_restart, !voted && _ranking.Count > 0);
-            _send.gameObject.SetActive(!countNow);
-            _countNow.gameObject.SetActive(countNow);
             if (voted) foreach (var s in _slots) s.interactable = false;
         }
 
