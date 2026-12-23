@@ -488,7 +488,7 @@ namespace DressmakerVersus
         private const float RoundRing = 3.5f;
         private static Sprite _roundFill, _roundRing;
 
-        private static Image RoundedImage(Transform parent, string name, bool ring, float side)
+        internal static Image RoundedImage(Transform parent, string name, bool ring, float side)
         {
             var img = NewRect(name, parent).gameObject.AddComponent<Image>();
             Stretch(img.rectTransform);

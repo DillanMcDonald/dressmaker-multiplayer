@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.0
+
+**Medals for places**
+- Places are medals now: gold for 1st, silver for 2nd, bronze for 3rd, and a plain filled one after that. In muted shades that suit the game. The same medal shows in the ranking strip, beside each dress on the ballot and in the round results.
+- "Yours" is a small rounded tag to match, in a soft red.
+
+**A podium for everyone**
+- The final podium has a step for every player, not just the top three. The winner stands in the middle, then 2nd on the left, 3rd on the right, and so on outwards, each step lower.
+- Steps are coloured gold, silver and bronze, then plain. Players who tie stand at the same height in the same colour.
+
+**Ties**
+- When dresses tie for best dress, the round results show them side by side, each with its name and who made it: "It's a tie!" (or "A 3-way tie!").
+
+**Kept apart from the story game**
+- Steam achievements can't be earned in multiplayer. Before, an expensive dress, a ruffle skirt or max quality in a match could unlock the story game's achievements.
+- Leaving multiplayer now clears the match's progress from memory and puts the story game back on its own save slot. Saving story progress refuses to run if multiplayer progress is still loaded. Your story save, unlocks, gold and tutorials stay as you left them. (Multiplayer has always used its own save folder; this closes the last gaps.)
+
 ## 0.8.0
 
 Everyone in a match needs this version: hand-ins now carry each dress and its scores.

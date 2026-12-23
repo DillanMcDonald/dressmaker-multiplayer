@@ -31,7 +31,7 @@ namespace DressmakerVersus
 
         // Ballot view
         private static readonly List<CSteamID> _ranking = new List<CSteamID>();
-        private static readonly Dictionary<CSteamID, TMP_Text> _badges = new Dictionary<CSteamID, TMP_Text>();
+        private static readonly Dictionary<CSteamID, RectTransform> _badges = new Dictionary<CSteamID, RectTransform>();
         private static TMP_Text _ballotStatus;
         private static Button _send, _restart, _countNow;
         private static bool _ballotDirty;
@@ -171,10 +171,16 @@ namespace DressmakerVersus
                 int place = i;
                 var slot = Theme.Button(strip, "", () => Unrank(place), slotW, 64, 24);
                 var t = slot.GetComponentInChildren<TMP_Text>(true);
-                t.textWrappingMode = TextWrappingModes.Normal; // place over name
+                t.textWrappingMode = TextWrappingModes.Normal; // a long name takes two lines
                 t.overflowMode = TextOverflowModes.Ellipsis;
-                t.lineSpacing = -18;
-                t.margin = new Vector4(18, 2, 18, 2);
+                t.alignment = TextAlignmentOptions.Left;
+                t.lineSpacing = -12;
+                const float medal = 46;
+                t.margin = new Vector4(16 + medal + 10, 2, 16, 2);
+                var m = Medals.Medal(slot.transform, i + 1, medal, out _);
+                Theme.IgnoreLayout(m);
+                Theme.Pin(m, new Vector2(0, 0.5f), new Vector2(14, 0));
+                m.sizeDelta = new Vector2(medal, medal);
                 _slots.Add(slot);
             }
 
@@ -241,28 +247,21 @@ namespace DressmakerVersus
             Theme.Size(picHolder, CardPhoto, CardPhoto);
             Theme.Stretch(Theme.HolderOf(DressPicture(picHolder, id, CardPhoto, CardPhoto))); // fill the slot (not a layout group)
 
-            // Place badge and "Yours" in the card's margins either side of the photo, never over the dress.
+            // Place medal and "Yours" in the card's margins either side of the photo, never over the dress.
             float margin = (CardW - CardPhoto) / 2 - 8;
-            var badge = Theme.Tab(card, out var badgeText);
-            Theme.IgnoreLayout(badge);
-            Theme.Pin(badge, new Vector2(0, 1), new Vector2(6, -16));
-            badge.sizeDelta = new Vector2(margin, 46);
-            Theme.Stretch(badgeText.rectTransform);
-            badgeText.alignment = TextAlignmentOptions.Center;
-            badgeText.fontSize = 26;
-            _badges[id] = badgeText;
+            float medalSize = Mathf.Min(margin, 60);
+            var medal = Medals.Medal(card, 1, medalSize, out _);
+            Theme.IgnoreLayout(medal);
+            Theme.Pin(medal, new Vector2(0, 1), new Vector2(8 + (margin - medalSize) / 2, -14));
+            medal.sizeDelta = new Vector2(medalSize, medalSize);
+            medal.gameObject.SetActive(false);
+            _badges[id] = medal;
             if (id == SteamLobby.Me)
             {
-                var mine = Theme.Tab(card, out var mineText);
+                // Same outlined look as the medals opposite, in the accent red, so it reads as a tag, not a place.
+                var mine = Medals.Tag(card, "Yours", margin, 34);
                 Theme.IgnoreLayout(mine);
-                Theme.Pin(mine, new Vector2(1, 1), new Vector2(-6, -16));
-                mine.sizeDelta = new Vector2(margin, 40);
-                Theme.Stretch(mineText.rectTransform);
-                mineText.alignment = TextAlignmentOptions.Center;
-                mineText.enableAutoSizing = true;
-                mineText.fontSizeMin = 14;
-                mineText.fontSizeMax = 22;
-                mineText.text = "Yours";
+                Theme.Pin(mine, new Vector2(1, 1), new Vector2(-8, -14 - (medalSize - 34) / 2));
             }
 
             Theme.Size(Theme.Text(card, Match.DressName(id), 28, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 32);
@@ -392,17 +391,18 @@ namespace DressmakerVersus
                 foreach (var kv in _badges)
                 {
                     int place = _ranking.IndexOf(kv.Key);
-                    kv.Value.transform.parent.gameObject.SetActive(place >= 0);
-                    if (place >= 0) kv.Value.text = Words.Ordinal(place + 1);
+                    kv.Value.gameObject.SetActive(place >= 0);
+                    if (place >= 0) Medals.Set(kv.Value, place + 1);
                 }
                 for (int i = 0; i < _slots.Count; i++)
                 {
                     bool filled = i < _ranking.Count;
-                    Theme.SetLabel(_slots[i], filled ? $"<size=80%>{Words.Ordinal(i + 1)}</size>\n{Match.DressName(_ranking[i])}" : Words.Ordinal(i + 1));
+                    // The slot's medal says the place; the label is the dress put there.
+                    Theme.SetLabel(_slots[i], filled ? Match.DressName(_ranking[i]) : "");
                     // No pressed outline here: its side flourishes run over the dress name in a slot this small.
-                    _slots[i].GetComponentInChildren<TMP_Text>(true).color = filled ? Theme.Ink : Theme.ButtonInk;
+                    _slots[i].GetComponentInChildren<TMP_Text>(true).color = Theme.Ink;
                     _slots[i].interactable = filled && !voted;
-                    _slots[i].gameObject.GetOrAddComponent<CanvasGroup>().alpha = filled ? 1f : 0.55f;
+                    _slots[i].gameObject.GetOrAddComponent<CanvasGroup>().alpha = filled ? 1f : 0.5f;
                 }
             }
             else if (Time.unscaledTime < _nextBallotCheck) return;
@@ -461,13 +461,42 @@ namespace DressmakerVersus
             if (standings.Count > 0)
             {
                 var w = standings[0].id;
-                bool tied = standings.Count > 1 && standings[1].place == 1;
-                Theme.Size(Theme.Text(winnerBox, tied ? "Best dress (a tie!)" : "Best dress", 30, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 40);
-                DressPicture(Theme.Row(winnerBox, 0), w, 420, 420);
-                Theme.Size(Theme.Text(winnerBox, Match.DressName(w), 44, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 56);
-                var by = Theme.Text(winnerBox, $"by {SteamLobby.Name(w)}  \u00b7  {PointsLine(w)}", 26, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
-                by.color = Theme.ButtonInk;
-                Theme.Size(by, -1, 36);
+                var tied = standings.Where(s => s.place == 1).Select(s => s.id).ToList();
+                for (int i = 0; i < Mathf.Min(TestSeed.FakePlaces, 2); i++) tied.Add(w); // test only: a made-up tie
+                if (tied.Count == 1)
+                {
+                    Theme.Size(Theme.Text(winnerBox, "Best dress", 30, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 40);
+                    DressPicture(Theme.Row(winnerBox, 0), w, 420, 420);
+                    Theme.Size(Theme.Text(winnerBox, Match.DressName(w), 44, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 56);
+                    var by = Theme.Text(winnerBox, $"by {SteamLobby.Name(w)}  \u00b7  {PointsLine(w)}", 26, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+                    by.color = Theme.ButtonInk;
+                    Theme.Size(by, -1, 36);
+                }
+                else
+                {
+                    // A tie for best dress: every winner side by side, each with its name and maker, the shared points below.
+                    var stack = winnerBox.GetComponent<VerticalLayoutGroup>();
+                    stack.childForceExpandHeight = false;
+                    stack.childAlignment = TextAnchor.MiddleCenter;
+                    var title = Theme.Text(winnerBox, tied.Count == 2 ? "It's a tie!" : $"A {tied.Count}-way tie!", 36, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+                    title.color = Theme.Accent;
+                    Theme.Size(title, -1, 44);
+                    float gap = 16, colW = (600 - gap * (tied.Count - 1)) / tied.Count, pic = Mathf.Min(300, colW);
+                    var side = Theme.Row(winnerBox, gap, TextAnchor.UpperCenter);
+                    foreach (var t in tied)
+                    {
+                        var col = Theme.Column(side, colW, 6);
+                        Theme.Size(col, colW, -1, 0, 0); // only as tall as its dress, so the group can centre
+                        DressPicture(Theme.Row(col, 0), t, pic, pic);
+                        Theme.Size(Theme.Text(col, Match.DressName(t), tied.Count == 2 ? 32 : 26, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 42);
+                        var maker = Theme.Text(col, "by " + SteamLobby.Name(t), 24, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+                        maker.color = Theme.ButtonInk;
+                        Theme.Size(maker, -1, 32);
+                    }
+                    var shared = Theme.Text(winnerBox, $"{PointsLine(w)} each", 26, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+                    shared.color = Theme.ButtonInk;
+                    Theme.Size(shared, -1, 36);
+                }
             }
 
             // Right: everyone's place, revealed from last to first.
@@ -479,7 +508,7 @@ namespace DressmakerVersus
             {
                 var row = Theme.Row(list, 14);
                 Theme.Size(row, -1, 78);
-                Theme.Size(Theme.Text(row, Words.Ordinal(s.place), 34, singleLine: true, fit: true), 70, 78);
+                Medals.Medal(row, s.place, 64, out _);
                 Picture(_faces, row, s.id, FriendLobbies.Avatar(s.id), 64);
                 Theme.Size(Theme.Text(row, $"{Match.DressName(s.id)}  <size=70%>{SteamLobby.Name(s.id)}</size>", 30, singleLine: true, fit: true), -1, 78, 1);
                 Theme.Size(Theme.Text(row, PointsShort(s.id), 28, align: TextAlignmentOptions.Right, singleLine: true, fit: true), 120, 78);
@@ -535,42 +564,55 @@ namespace DressmakerVersus
         {
             NewPanel("Final results", new Vector2(1640, 900));
             var standings = Match.MatchStandings;
+            for (int i = 0, extra = TestSeed.FakePlaces; i < extra && standings.Count > 0; i++)
+            {
+                // Test only: fill the podium with made-up places, some tied, below the real ones.
+                var last = standings[standings.Count - 1];
+                int place = i % 3 == 2 ? last.place : standings.Count + 1;
+                standings.Add(new Standing { id = last.id, points = Mathf.Max(0, last.points - (place == last.place ? 0 : 1)), place = place });
+            }
             var stars = standings.Where(s => s.place == 1).Select(s => SteamLobby.Name(s.id)).ToList();
             string headline = stars.Count == 0 ? ""
                 : stars.Count == 1 ? $"{stars[0]} is the star of the sewing circle!"
                 : $"{string.Join(" and ", stars)} share the crown!";
             Theme.Size(Theme.Text(_body, headline, 40, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 56);
 
-            // Podium: 2nd, 1st, 3rd, rising from the floor. Block height follows the place, so ties stand level.
-            var podium = Theme.Row(_body, 28, TextAnchor.LowerCenter);
+            // Podium: everyone gets a step. The winner stands in the middle, 2nd to the left, 3rd to the right, and
+            // so on outwards, each step lower. Gold, silver and bronze for the top three; plain after that.
+            // Step height follows the place, so ties stand level and share a colour.
+            int count = standings.Count;
+            float gap = count > 5 ? 14 : 28;
+            float colW = Mathf.Min(330, (1500 - gap * (count - 1)) / Mathf.Max(1, count));
+            var order = new List<int>();
+            for (int i = 0; i < count; i++)
+                if (i % 2 == 1) order.Insert(0, i); else order.Add(i);
+            var podium = Theme.Row(_body, gap, TextAnchor.LowerCenter);
             Theme.Size(podium, -1, 560);
             var blocks = new List<(LayoutElement block, float height)>();
-            foreach (int slot in new[] { 1, 0, 2 })
+            foreach (int slot in order)
             {
-                if (slot >= standings.Count) continue;
                 var s = standings[slot];
-                bool top = s.place == 1;
-                var col = Theme.Column(podium, 330, 8);
+                int p = s.place;
+                bool medal = p <= 3;
+                var col = Theme.Column(podium, colW, 8);
                 col.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.LowerCenter;
-                float face = top ? 128 : 100;
+                float face = p == 1 ? 128 : medal ? 100 : 76;
                 var faceRow = Theme.Row(col, 0);
                 Theme.Size(faceRow, -1, face);
                 Picture(_faces, faceRow, s.id, FriendLobbies.Avatar(s.id), face);
-                Theme.Size(Theme.Text(col, SteamLobby.Name(s.id), top ? 44 : 36, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 56);
-                var pts = Theme.Text(col, Words.Points(s.points), 30, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+                Theme.Size(Theme.Text(col, SteamLobby.Name(s.id), p == 1 ? 44 : medal ? 36 : 28, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, medal ? 56 : 42);
+                var pts = Theme.Text(col, Words.Points(s.points), medal ? 30 : 24, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
                 pts.color = Theme.ButtonInk;
-                Theme.Size(pts, -1, 48);
-                var block = Theme.Group(col, 0);
-                Theme.Size(Theme.Text(block, Words.Ordinal(s.place), top ? 72 : 56, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 110);
+                Theme.Size(pts, -1, medal ? 48 : 36);
+                float height = PodiumStep(p);
+                var block = Medals.Plate(col, p);
+                var label = Theme.Text(block, Words.Ordinal(p), p == 1 ? 72 : medal ? 56 : 40, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+                label.color = Medals.Ink;
+                Theme.Size(label, -1, Mathf.Min(110, height - 24));
                 var le = block.gameObject.GetOrAddComponent<LayoutElement>();
                 le.minHeight = le.preferredHeight = 0;
-                blocks.Add((le, s.place == 1 ? 260 : s.place == 2 ? 190 : 130));
+                blocks.Add((le, height));
             }
-
-            // Everyone else, in order.
-            if (standings.Count > 3)
-                Theme.Text(_body, string.Join("     ", standings.Skip(3).Select(s => $"{Words.Ordinal(s.place)}  {SteamLobby.Name(s.id)}  {Words.Points(s.points)}")),
-                    28, body: true, align: TextAlignmentOptions.Center, fit: true).color = Theme.ButtonInk;
 
             Theme.Spacer(_body, 0, 1);
             var foot = Theme.Row(_body, 32);
@@ -578,6 +620,10 @@ namespace DressmakerVersus
             Theme.Button(foot, "Back to the lobby", Match.ReturnToLobby, 340, 72, 30);
             Run(RaisePodium(blocks, standings.Count > 0));
         }
+
+        /// <summary>How tall a place's podium step stands: the top three tall, everyone after a little lower each.</summary>
+        private static float PodiumStep(int place) =>
+            place == 1 ? 260 : place == 2 ? 190 : place == 3 ? 130 : Mathf.Max(56, 96 - 12 * (place - 4));
 
         private static IEnumerator RaisePodium(List<(LayoutElement block, float height)> blocks, bool hasWinner)
         {

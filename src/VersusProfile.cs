@@ -19,8 +19,14 @@ namespace DressmakerVersus
         private static readonly System.Action<PlayerProgress> UnlockHiddenItems =
             AccessTools.MethodDelegate<System.Action<PlayerProgress>>(AccessTools.Method(typeof(PlayerProgress), "UnlockHiddenItems"));
 
+        private static readonly AccessTools.FieldRef<PlayerProgress> CurrentField =
+            AccessTools.StaticFieldRefAccess<PlayerProgress>(AccessTools.Field(typeof(PlayerProgress), "_current"));
+
         private static string _careerProfile;
+        private static int _careerSlot;
         private static bool _prepared;
+        /// <summary>The progress object loaded from the multiplayer profile, so it can be told apart from a story one.</summary>
+        private static PlayerProgress _versusProgress;
 
         /// <summary>True while the game is pointed at the versus profile folder.</summary>
         public static bool Active { get; private set; }
@@ -32,6 +38,10 @@ namespace DressmakerVersus
         {
             if (Active) return;
             _careerProfile = SaveFiles.Profile;
+            _careerSlot = PlayerProgress.CurrentSlot;
+            // Never carry the story's progress (or anything changed on it) into the multiplayer profile:
+            // the workshop loads the multiplayer save fresh from disk.
+            CurrentField() = null;
             ProfileField() = _careerProfile + Suffix;
             Active = true;
             _prepared = false;
@@ -58,6 +68,10 @@ namespace DressmakerVersus
                 Net.SteamLobby.Leave();
             }
             ProfileField() = _careerProfile;
+            // Drop the multiplayer progress from memory and give the story its slot back, so nothing from the
+            // match (unlocks, gold, dresses, skipped tutorials) can be saved over or shown in the story game.
+            if (CurrentField() != null && ReferenceEquals(CurrentField(), _versusProgress)) CurrentField() = null;
+            PlayerProgress.CurrentSlot = _careerSlot;
             Active = false;
             _prepared = false;
             Plugin.Log.LogInfo($"Returned to career profile '{SaveFiles.Profile}'");
@@ -70,6 +84,7 @@ namespace DressmakerVersus
             _prepared = true;
 
             var pp = PlayerProgress.Current;
+            _versusProgress = pp;
             // The whole shop: every prestige unlock and character pattern, plus the story-reward fabrics and
             // accessories. No "new" markers, since everything is new in a fresh versus save.
             pp.UnlockEverything();
@@ -95,6 +110,21 @@ namespace DressmakerVersus
             PlayerProgress.Save();
 
             Match.OnInGame();
+        }
+
+        /// <summary>
+        /// Whether PlayerProgress.Save may run: always in multiplayer (it writes to the multiplayer folder), and in the
+        /// story game unless the progress in memory is the multiplayer one.
+        /// </summary>
+        public static bool MaySave()
+        {
+            var current = CurrentField();
+            if (Active)
+            {
+                if (current != null && PlayerProgress.CurrentSlot == 0) _versusProgress = current;
+                return true;
+            }
+            return current == null || !ReferenceEquals(current, _versusProgress);
         }
 
         /// <summary>A pattern with an icon, a sketch and a mesh for every panel; unfinished ones have none of these.</summary>

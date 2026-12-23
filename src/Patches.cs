@@ -97,4 +97,37 @@ namespace DressmakerVersus
     {
         private static bool Prefix(int gold) => Round.Current == null || gold <= 0;
     }
+
+    /// <summary>
+    /// Steam achievements belong to the story game. In multiplayer everything is unlocked and dresses are sewn for a
+    /// match, so the game's checks (a 5000-gold dress, max quality, a ruffle skirt, campaign progress) must not fire.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class AchievementsPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(SteamAchievements), nameof(SteamAchievements.EvaluateAll));
+            yield return AccessTools.Method(typeof(SteamAchievements), nameof(SteamAchievements.Unlock), new[] { typeof(AchievementDefinition) });
+            yield return AccessTools.Method(typeof(SteamAchievements), nameof(SteamAchievements.Unlock), new[] { typeof(string) });
+        }
+
+        private static bool Prefix() => !VersusProfile.Active;
+    }
+
+    /// <summary>
+    /// Last line of defence for the story saves: multiplayer progress is never written once the game points back at
+    /// the story profile (VersusProfile also drops it from memory on the way to the title screen).
+    /// </summary>
+    [HarmonyPatch(typeof(PlayerProgress), nameof(PlayerProgress.Save))]
+    internal static class CareerSaveGuardPatch
+    {
+        private static bool Prefix(ref bool __result)
+        {
+            if (VersusProfile.MaySave()) return true;
+            Plugin.Log.LogWarning("Refused to save multiplayer progress into the story save.");
+            __result = false;
+            return false;
+        }
+    }
 }

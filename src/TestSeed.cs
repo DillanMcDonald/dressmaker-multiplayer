@@ -13,6 +13,7 @@ namespace DressmakerVersus
     {
         private static ConfigEntry<int> _seed;
         private static ConfigEntry<string> _drop, _sample;
+        private static ConfigEntry<int> _podium;
         private static readonly System.Collections.Generic.HashSet<string> _dropped = new System.Collections.Generic.HashSet<string>();
         private static int _picks;
 
@@ -24,11 +25,16 @@ namespace DressmakerVersus
                 "Lobby messages to pretend were lost, once each per launch (comma-separated, e.g. vote_start,results). Leave empty to play.");
             _sample = config.Bind("Testing", "SampleDress", "",
                 "A saved submission folder (with dress.json, result.json and photo.png) to hand in instead of an empty dress. Leave empty to play.");
+            _podium = config.Bind("Testing", "FakePlaces", 0,
+                "Pretend this many more players finished (final podium) and that best dress was a tie (round results), to see them alone. Display only. Leave 0 to play.");
         }
 
         /// <summary>Test only: the submission folder to hand in in place of an empty dress, or null.</summary>
         public static string SampleDress =>
             _sample != null && !string.IsNullOrEmpty(_sample.Value) && System.IO.Directory.Exists(_sample.Value) ? _sample.Value : null;
+
+        /// <summary>Test only: extra made-up places to draw on the final podium (and a made-up tie for best dress).</summary>
+        public static int FakePlaces => _podium == null ? 0 : UnityEngine.Mathf.Clamp(_podium.Value, 0, 7);
 
         /// <summary>Test only: lose the first incoming lobby message of each type named in DropMessages.</summary>
         public static bool DropOnce(string type)
