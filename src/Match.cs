@@ -95,6 +95,8 @@ namespace DressmakerVersus
         public static Dictionary<CSteamID, Texture2D> Photos { get; } = new Dictionary<CSteamID, Texture2D>();
         /// <summary>This round's dresses in the game's save format, to see them in 3D while voting.</summary>
         public static readonly Dictionary<CSteamID, string> DressJsons = new Dictionary<CSteamID, string>();
+        /// <summary>Each dress's studio backdrop and light colour, so the 3D view shows it as its maker did.</summary>
+        public static readonly Dictionary<CSteamID, (int environment, int light)> DressStudios = new Dictionary<CSteamID, (int, int)>();
         /// <summary>This round's photos as they were sent, kept to pass on to anyone who rejoins.</summary>
         private static Dictionary<CSteamID, byte[]> PhotoJpegs { get; } = new Dictionary<CSteamID, byte[]>();
         /// <summary>The dresses in ballot order; dress i is shown as letter A + i.</summary>
@@ -248,6 +250,7 @@ namespace DressmakerVersus
             Photos.Clear();
             PhotoJpegs.Clear();
             DressJsons.Clear();
+            DressStudios.Clear();
             _myBrief = _mySubmit = _myBallot = null;
             VoteOrder.Clear();
             Ballots.Clear();
@@ -466,6 +469,7 @@ namespace DressmakerVersus
             var myBallot = _myBallot;
             var myJpeg = PhotoJpegs.GetValueOrDefault(SteamLobby.Me);
             var myDress = DressJsons.GetValueOrDefault(SteamLobby.Me);
+            var myStudio = DressStudios.TryGetValue(SteamLobby.Me, out var studio) ? studio : (-1, -1);
             int savings = wasActive ? Round.Savings : Rejoin.SavedGold(SteamLobby.Lobby);
             var held = _held.ToList();
             var heldPhotos = _heldPhotos.ToList();
@@ -534,7 +538,7 @@ namespace DressmakerVersus
                         PhotoJpegs[SteamLobby.Me] = myJpeg;
                         PhotoShare.SendToOthers(RoundIndex, myJpeg);
                     }
-                    if (myDress != null) ShareDress(myDress);
+                    if (myDress != null) ShareDress(myDress, myStudio);
                     SteamLobby.Send("submitted", mySubmit);
                 }
                 if (phase == MatchPhase.Voting && !HaveVoted && myBallot != null) SteamLobby.Send("ballot", myBallot);
@@ -953,7 +957,7 @@ namespace DressmakerVersus
                     }
                     else if (!here && _seated.Contains(id) && !_away.ContainsKey(id))
                     {
-                        if (_byes.Contains(id) || Phase == MatchPhase.Over) Drop(id);
+                        if (_byes.Contains(id) || Phase == MatchPhase.Over) Depart(id);
                         else
                         {
                             _away[id] = now;
@@ -964,6 +968,23 @@ namespace DressmakerVersus
                 }
             }
             if (SteamLobby.IsHost) HostAdvance();
+        }
+
+        /// <summary>
+        /// Someone said goodbye. With others still at the table the match carries on without them; but if they were the
+        /// last one, ending the match would throw away everyone's work over a misclick or a crash back to the title.
+        /// So keep their seat the full reconnect time, as if they'd dropped out, and end only if they don't come back.
+        /// </summary>
+        private static void Depart(CSteamID id)
+        {
+            if (Phase != MatchPhase.Over && _seated.Contains(id) && !_away.ContainsKey(id) && Present.Count(p => p != id) < 2)
+            {
+                _away[id] = Time.realtimeSinceStartup;
+                Plugin.Log.LogInfo($"{SteamLobby.Name(id)} left; keeping their seat in case they come back");
+                Notify.Show($"{SteamLobby.Name(id)} left the circle. We'll wait up to {Words.Minutes((int)ReconnectGraceSeconds)} in case they come back.", 6f);
+                return;
+            }
+            Drop(id);
         }
 
         /// <summary>Gone for good: off the table, and the match carries on without them.</summary>
@@ -1150,7 +1171,7 @@ namespace DressmakerVersus
 
                 case "bye" when sender != SteamLobby.Me && SetterOrder.Contains(sender):
                     _byes.Add(sender);
-                    if (SteamLobby.Find(sender) == null) Drop(sender);
+                    if (SteamLobby.Find(sender) == null) Depart(sender);
                     break;
 
                 case "rejoin" when SteamLobby.IsHost && Active && sender != SteamLobby.Me && SetterOrder.Contains(sender):
@@ -1249,7 +1270,7 @@ namespace DressmakerVersus
                 }
                 catch (System.Exception e) { Plugin.Log.LogError("Couldn't share the photo: " + e); }
             }
-            if (r.dressJson != null) ShareDress(r.dressJson);
+            if (r.dressJson != null) ShareDress(r.dressJson, (r.environment, r.lightColor));
             foreach (var o in r.objectives) o.text = null; // the label says it; lobby messages are small
             SendSubmission(new SubmitNotice
             {
@@ -1266,14 +1287,22 @@ namespace DressmakerVersus
         }
 
         /// <summary>Our dress, peer to peer to everyone else (lobby messages are too small for it).</summary>
-        private static void ShareDress(string json)
+        private static void ShareDress(string json, (int environment, int light) studio)
         {
             DressJsons[SteamLobby.Me] = json;
+            DressStudios[SteamLobby.Me] = studio;
             foreach (var m in SteamLobby.Members.Where(m => m.id != SteamLobby.Me)) SendDress(m.id, SteamLobby.Me, json);
         }
 
-        private static void SendDress(CSteamID to, CSteamID owner, string json) =>
-            Direct.Send(to, "dress", new JObject { ["index"] = RoundIndex, ["owner"] = Key(owner), ["json"] = json });
+        private static void SendDress(CSteamID to, CSteamID owner, string json)
+        {
+            var studio = DressStudios.TryGetValue(owner, out var s) ? s : (-1, -1);
+            Direct.Send(to, "dress", new JObject
+            {
+                ["index"] = RoundIndex, ["owner"] = Key(owner), ["json"] = json,
+                ["env"] = studio.Item1, ["light"] = studio.Item2,
+            });
+        }
 
         /// <summary>A dress to see in 3D: from its maker, or passed on by the host after we rejoined.</summary>
         private static void OnDress(CSteamID sender, JObject p)
@@ -1283,7 +1312,9 @@ namespace DressmakerVersus
             if (sender != owner && sender != SteamLobby.Owner) return;
             if ((int?)p["index"] != RoundIndex || !SetterOrder.Contains(owner)) return;
             var json = (string)p["json"];
-            if (!string.IsNullOrEmpty(json)) DressJsons[owner] = json;
+            if (string.IsNullOrEmpty(json)) return;
+            DressJsons[owner] = json;
+            DressStudios[owner] = ((int?)p["env"] ?? -1, (int?)p["light"] ?? -1);
         }
 
         /// <summary>A dress photo: this round's, or (passed on by the host after we rejoined) an earlier round's winner.</summary>

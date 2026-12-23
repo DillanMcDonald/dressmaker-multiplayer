@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Framework;
 using Steamworks;
 using TMPro;
@@ -22,6 +23,9 @@ namespace DressmakerVersus
         private static string _label;
         private static float _next;
         private static bool _pressed;
+        /// <summary>The viewer's own studio backdrop and light, put back when they leave.</summary>
+        private static (int environment, int light) _ownStudio = (-1, -1);
+        private static float _fieldOfView;
         private static readonly System.Collections.Generic.List<GameObject> _hidden = new System.Collections.Generic.List<GameObject>();
 
         /// <summary>
@@ -70,6 +74,7 @@ namespace DressmakerVersus
             if (gm == null || !SingletonBehaviour<PhotoScene>.HasInstance || !Theme.Ready) return;
             if (!gm.allowSceneChange || gm.HasPendingUnlocks) { Notify.Show("Just a moment, the workshop's busy..."); return; }
             var studio = SingletonBehaviour<PhotoScene>.Instance;
+            _ownStudio = Studio.Current();
             try
             {
                 studio.LoadDress(DressJson.Read(json), null);
@@ -85,6 +90,9 @@ namespace DressmakerVersus
             }
             if (gm.CurrentScene != GameManager.Scene.Photo) { Try(studio.ClearDisplayDress); return; }
             Try(() => HideStudioTools(studio));
+            // In its maker's studio: the backdrop and light they chose for its photo.
+            if (Match.DressStudios.TryGetValue(id, out var look)) Studio.Apply(look);
+            _fieldOfView = Camera.main != null ? Camera.main.fieldOfView : 0;
 
             Plugin.Log.LogInfo($"Showing {label} in 3D");
             Theme.Sound("pageTurnSound");
@@ -134,7 +142,7 @@ namespace DressmakerVersus
             name.color = ink;
             Theme.Size(name, -1, 84);
 
-            var how = Theme.Text(_root, "Turn it and zoom with the arrows on the right.", 22, body: true, align: TextAlignmentOptions.Center);
+            var how = Theme.Text(_root, "Drag it to turn it and scroll to zoom, or use the arrows on the right.", 22, body: true, align: TextAlignmentOptions.Center);
             how.color = ink;
 
             _clock = Theme.Text(_root, "", 26, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
@@ -227,6 +235,8 @@ namespace DressmakerVersus
             bool over = _back != null && RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_back.transform, Input.mousePosition, null);
             if (Input.GetMouseButtonDown(0)) _pressed = over;
             if (Input.GetMouseButtonUp(0) && _pressed && over) { Close(); return; }
+            Zoom();
+            if (Input.GetMouseButtonDown(0) && !over && (GM.IsPaused || InputReader.PointerOverUI)) LogPointer();
 
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 0.25f;
@@ -242,6 +252,38 @@ namespace DressmakerVersus
             _clock.gameObject.SetActive(text.Length > 0);
         }
 
+        /// <summary>The scroll wheel zooms (the studio's own zoom arrows change the same thing); dragging turns the dress.</summary>
+        private static void Zoom()
+        {
+            float wheel = Input.mouseScrollDelta.y;
+            var cam = Camera.main;
+            if (wheel == 0 || cam == null || SingletonBehaviour<GameManager>.Instance.IsPaused) return;
+            cam.fieldOfView = Mathf.Clamp(cam.fieldOfView - wheel * 2.5f, 15f, 45f);
+        }
+
+        /// <summary>Diagnostics for a press that can't turn the dress (the studio ignores the mouse when paused or over its UI): what's in the way.</summary>
+        private static void LogPointer()
+        {
+            try
+            {
+                var es = UnityEngine.EventSystems.EventSystem.current;
+                if (es == null) { Plugin.Log.LogInfo("Dress view: no event system"); return; }
+                var hits = new System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult>();
+                es.RaycastAll(new UnityEngine.EventSystems.PointerEventData(es) { position = Input.mousePosition }, hits);
+                int ui = LayerMask.NameToLayer("UI");
+                var names = string.Join(", ", hits.Take(6).Select(h => $"{Path(h.gameObject.transform)}{(h.gameObject.layer == ui ? " [UI]" : "")}"));
+                Plugin.Log.LogInfo($"Dress view click: paused={GM?.IsPaused} (options={GM?.optionsMenu?.IsShowing}, rename={Sketchbook.ShowingRename}), overUI={InputReader.PointerOverUI}, hits={hits.Count}: {names}");
+            }
+            catch (Exception e) { Plugin.Log.LogInfo("Dress view click: " + e.Message); }
+        }
+
+        private static string Path(Transform t)
+        {
+            string p = t.name;
+            for (int i = 0; i < 3 && t.parent != null; i++) { t = t.parent; p = t.name + "/" + p; }
+            return p;
+        }
+
         public static void Close()
         {
             if (!IsOpen) return;
@@ -249,6 +291,8 @@ namespace DressmakerVersus
             Theme.Sound("pageTurnSound");
             Object.Destroy(_canvas.gameObject);
             _canvas = null;
+            Try(() => Studio.Apply(_ownStudio));
+            if (_fieldOfView > 0 && Camera.main != null) Camera.main.fieldOfView = _fieldOfView;
             Try(ShowStudioTools);
             if (SingletonBehaviour<PhotoScene>.HasInstance) Try(SingletonBehaviour<PhotoScene>.Instance.ClearDisplayDress);
             var gm = GM;

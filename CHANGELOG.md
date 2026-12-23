@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.1
+
+Everyone in a match needs this version: dresses now carry their studio backdrop.
+
+**3D view**
+- Drag the dress to turn it and scroll to zoom. Before, only the arrows worked, because the hidden ballot still counted as a pause screen.
+- A dress is shown in its maker's studio: the backdrop and light colour they chose for its photo. Yours comes back when you return to the vote.
+- The must-have bars fit their card at any screen size and shape (ultrawide included), and keep fitting if the card or window changes size.
+
+**Leaving**
+- If someone leaves and they were the last other player, the match waits the full 3 minutes for them to come back, rather than ending at once. This covers a misclick on "Leave the circle" or a crash back to the title. They can rejoin from **Join a friend's circle** (it says "Rejoin"). With more players left, the match still carries on without them straight away.
+
 ## 0.9.0
 
 **Medals for places**

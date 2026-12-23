@@ -203,11 +203,14 @@ namespace DressmakerVersus
         }
     }
 
-    /// <summary>The workshop treats the Dress-Off menu like its pause menu (no sewing clicks behind it).</summary>
+    /// <summary>
+    /// The workshop treats the Dress-Off menu like its pause menu (no sewing clicks behind it). The vote window counts only
+    /// while it's on screen: hidden behind the 3D view it mustn't stop the studio turning the dress by mouse.
+    /// </summary>
     [HarmonyPatch(typeof(GameManager), nameof(GameManager.IsPaused), MethodType.Getter)]
     internal static class MatchMenuPausedPatch
     {
-        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsOpen || NameDressWindow.IsOpen || BriefWindow.Typing;
+        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsShowing || NameDressWindow.IsOpen || BriefWindow.Typing;
     }
 
     /// <summary>

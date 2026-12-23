@@ -50,6 +50,8 @@ namespace DressmakerVersus
         public List<ObjectiveScore> objectives = new List<ObjectiveScore>();
         /// <summary>The dress itself, in the game's own save format, for the others to see it in 3D. Not written to result.json.</summary>
         [JsonIgnore] public string dressJson;
+        /// <summary>The photo studio's backdrop and light colour the maker chose (-1: unknown).</summary>
+        public int environment = -1, lightColor = -1;
     }
 
     public class ObjectiveScore
@@ -396,6 +398,7 @@ namespace DressmakerVersus
                 var pp = PlayerProgress.Current;
                 result.goldSpent = round.wallet - pp.gold;
                 Savings = Mathf.Max(0, pp.gold);
+                (result.environment, result.lightColor) = Studio.Current();
 
                 var quest = round.quest ?? pp.currentQuestState;
                 var dress = GM.activeDress;
@@ -460,6 +463,7 @@ namespace DressmakerVersus
             foreach (var o in result.objectives) if (o.label == null) o.label = o.text?.Split(':')[0];
             result.dressJson = DressJson.Write(FileSystem.LoadObjectFromJSONFile<DressState>(Path.Combine(folder, "dress.json")));
             result.hasDress = true;
+            if (saved.environment >= 0) { result.environment = saved.environment; result.lightColor = saved.lightColor; }
             Plugin.Log.LogWarning("Test: handing in the sample dress from " + folder);
             string photo = Path.Combine(folder, "photo.png");
             return File.Exists(photo) ? File.ReadAllBytes(photo) : null;

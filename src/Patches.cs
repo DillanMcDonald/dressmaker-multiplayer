@@ -130,4 +130,14 @@ namespace DressmakerVersus
             return false;
         }
     }
+
+    /// <summary>In the 3D view the scroll wheel zooms (DressView), so the studio mustn't also spin the dress with it.</summary>
+    [HarmonyPatch(typeof(Mannequin), nameof(Mannequin.ProcessInput))]
+    internal static class DressViewScrollPatch
+    {
+        private static void Prefix(ref bool allowScrollRotate)
+        {
+            if (DressView.IsOpen) allowScrollRotate = false;
+        }
+    }
 }

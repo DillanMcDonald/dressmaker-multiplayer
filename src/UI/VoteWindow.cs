@@ -43,6 +43,8 @@ namespace DressmakerVersus
         private static TMP_Text _waitText;
 
         public static bool IsOpen => _canvas != null;
+        /// <summary>Open and on screen (not hidden behind the 3D view).</summary>
+        public static bool IsShowing => _canvas != null && _canvas.gameObject.activeSelf;
 
         public static void Open()
         {
@@ -329,6 +331,7 @@ namespace DressmakerVersus
                     d.fill.color = o.met ? C("barColourComplete") : C("barColourIncomplete");
                     d.outline.color = o.met ? C("outlineColourComplete") : C("outlineColourIncomplete");
                     foreach (var gr in d.GetComponentsInChildren<Graphic>(true)) gr.raycastTarget = false; // clicks go to the card
+                    slot.gameObject.AddComponent<BarFit>().Init(rt, k, h0); // follow the row's width from now on
                     return;
                 }
                 catch (Exception e)
