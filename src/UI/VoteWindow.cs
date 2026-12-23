@@ -19,7 +19,6 @@ namespace DressmakerVersus
     /// </summary>
     internal static class VoteWindow
     {
-        private const float CardWidth = 360, PhotoW = 330, PhotoH = 186;
 
         private static Canvas _canvas;
         private static RectTransform _panel, _body;
@@ -124,6 +123,9 @@ namespace DressmakerVersus
             _hostButton = _waitLine = null;
             _waitText = null;
             _countNow = null;
+            _prompt = null;
+            _slots.Clear();
+            _views.Clear();
             _photos.Clear();
             _faces.Clear();
         }
@@ -136,23 +138,77 @@ namespace DressmakerVersus
 
         // ---------- ballot ----------
 
+        private const float CardW = 366, CardPhoto = 230, BarH = 30, BarGap = 4;
+
+        private static readonly List<Button> _slots = new List<Button>();
+        private static TMP_Text _prompt;
+        private static readonly List<(CSteamID id, Button button)> _views = new List<(CSteamID, Button)>();
+        private static string _viewsKey;
+        private static RequirementProgressDisplay _barPrefab;
+
+        /// <summary>Hide the window (picks kept) while a dress is shown in 3D, and back.</summary>
+        public static void SetHidden(bool hidden)
+        {
+            if (_canvas != null) _canvas.gameObject.SetActive(!hidden);
+        }
+
         private static void ShowBallot()
         {
             _ranking.Clear();
             NewPanel("Rank the dresses", new Vector2(1640, 900));
-            Theme.Text(_body, "Click the dresses from your favourite to your least favourite. Nobody can see whose is whose; yours is marked just for you.",
-                26, body: true, align: TextAlignmentOptions.Center, fit: true).color = Theme.ButtonInk;
-            Theme.Size(Theme.Text(_body, BriefLine(), 30, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 40);
+            var brief = Theme.Text(_body, BriefLine(), 26, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+            brief.color = Theme.ButtonInk;
+            Theme.Size(brief, -1, 34);
 
-            var grid = Theme.NewRect("Dresses", _body);
-            Theme.Size(grid, -1, -1, 1, 1);
-            var g = grid.gameObject.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(CardWidth, 292);
+            // Your ranking, one slot per place: fills as dresses are clicked; click a slot to take that pick back.
+            int n = Match.VoteOrder.Count;
+            var strip = Theme.Row(_body, 12);
+            Theme.Size(strip, -1, 68);
+            Theme.Size(Theme.Text(strip, "Your ranking:", 28, singleLine: true, fit: true), 190, 64);
+            float slotW = Mathf.Min(240, (1500 - 190 - 12 * n) / (float)Mathf.Max(1, n));
+            for (int i = 0; i < n; i++)
+            {
+                int place = i;
+                var slot = Theme.Button(strip, "", () => Unrank(place), slotW, 64, 24);
+                var t = slot.GetComponentInChildren<TMP_Text>(true);
+                t.textWrappingMode = TextWrappingModes.Normal; // place over name
+                t.overflowMode = TextOverflowModes.Ellipsis;
+                t.lineSpacing = -18;
+                t.margin = new Vector4(18, 2, 18, 2);
+                _slots.Add(slot);
+            }
+
+            _prompt = Theme.Text(_body, "", 34, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+            _prompt.color = Theme.Accent;
+            Theme.Size(_prompt, -1, 44);
+
+            // The dresses, scrolling if there are more than fit.
+            int rows = Match.VoteOrder.Select(id => Match.Submissions.TryGetValue(id, out var s) ? s.objectives?.Count ?? 0 : 0).DefaultIfEmpty(0).Max();
+            rows = Mathf.Max(1, rows);
+            float cellH = 16 + CardPhoto + 4 + 32 + 4 + rows * (BarH + BarGap) + 4 + 46 + 16;
+            var viewport = Theme.NewRect("Viewport", _body);
+            Theme.Size(viewport, -1, -1, 1, 1);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            viewport.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0); // catches the scroll wheel
+            var content = Theme.NewRect("Dresses", viewport);
+            content.anchorMin = new Vector2(0, 1);
+            content.anchorMax = new Vector2(1, 1);
+            content.pivot = new Vector2(0.5f, 1);
+            content.sizeDelta = Vector2.zero;
+            var g = content.gameObject.AddComponent<GridLayoutGroup>();
+            g.cellSize = new Vector2(CardW, cellH);
             g.spacing = new Vector2(22, 18);
             g.childAlignment = TextAnchor.UpperCenter;
             g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            g.constraintCount = 4;
-            foreach (var id in Match.VoteOrder) Card(grid, id);
+            g.constraintCount = Mathf.Clamp(n, 1, 4);
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            foreach (var id in Match.VoteOrder) Card(content, id, rows);
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = content;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40;
 
             var foot = Theme.Row(_body, 24);
             _restart = Theme.Button(foot, "Start over", () => { _ranking.Clear(); _ballotDirty = true; Theme.Sound("eraserSound"); }, 230, 64, 28);
@@ -167,34 +223,138 @@ namespace DressmakerVersus
             // Once the host has voted, they needn't wait on someone who's wandered off.
             _countNow = Theme.Button(foot, "Count the votes", Match.HostCountVotes, 340, 76, 30);
             _ballotDirty = true;
+            _viewsKey = null;
             RefreshBallot();
         }
 
-        private static void Card(RectTransform grid, CSteamID id)
+        private static void Card(RectTransform grid, CSteamID id, int rows)
         {
             var card = Theme.Group(grid, 4);
             var button = card.gameObject.AddComponent<Button>();
             button.targetGraphic = card.GetComponent<Image>();
             button.onClick.AddListener(() => ToggleRank(id));
 
-            var picHolder = Theme.NewRect("Photo", card);
-            Theme.Size(picHolder, PhotoW, PhotoH);
-            Theme.Stretch(Theme.HolderOf(DressPicture(picHolder, id, PhotoW, PhotoH))); // fill the slot (not a layout group)
+            // Square, like the studio's photos, so nothing is cut off.
+            var photoRow = Theme.Row(card, 0);
+            Theme.Size(photoRow, -1, CardPhoto);
+            var picHolder = Theme.NewRect("Photo", photoRow);
+            Theme.Size(picHolder, CardPhoto, CardPhoto);
+            Theme.Stretch(Theme.HolderOf(DressPicture(picHolder, id, CardPhoto, CardPhoto))); // fill the slot (not a layout group)
 
-            // Place badge in the photo's corner, in the game's dark name-tab style.
-            var badge = Theme.Tab(picHolder, out var badgeText);
-            Theme.Pin(badge, new Vector2(0, 1), new Vector2(-6, 8));
-            badge.sizeDelta = new Vector2(96, 48);
+            // Place badge and "Yours" in the card's margins either side of the photo, never over the dress.
+            float margin = (CardW - CardPhoto) / 2 - 8;
+            var badge = Theme.Tab(card, out var badgeText);
+            Theme.IgnoreLayout(badge);
+            Theme.Pin(badge, new Vector2(0, 1), new Vector2(6, -16));
+            badge.sizeDelta = new Vector2(margin, 46);
             Theme.Stretch(badgeText.rectTransform);
             badgeText.alignment = TextAlignmentOptions.Center;
-            badgeText.fontSize = 28;
+            badgeText.fontSize = 26;
             _badges[id] = badgeText;
+            if (id == SteamLobby.Me)
+            {
+                var mine = Theme.Tab(card, out var mineText);
+                Theme.IgnoreLayout(mine);
+                Theme.Pin(mine, new Vector2(1, 1), new Vector2(-6, -16));
+                mine.sizeDelta = new Vector2(margin, 40);
+                Theme.Stretch(mineText.rectTransform);
+                mineText.alignment = TextAlignmentOptions.Center;
+                mineText.enableAutoSizing = true;
+                mineText.fontSizeMin = 14;
+                mineText.fontSizeMax = 22;
+                mineText.text = "Yours";
+            }
 
-            Theme.Size(Theme.Text(card, Match.DressName(id), 30, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 40);
-            string mine = id == SteamLobby.Me ? "Yours  \u00b7  " : "";
-            var info = Theme.Text(card, mine + MustHaveLine(id), 22, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
-            info.color = Theme.ButtonInk;
-            Theme.Size(info, -1, 30);
+            Theme.Size(Theme.Text(card, Match.DressName(id), 28, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 32);
+            Bars(card, id, rows);
+
+            var viewRow = Theme.Row(card, 0);
+            Theme.Size(viewRow, -1, 46);
+            var view = Theme.Button(viewRow, "See it in 3D", () => DressView.Open(id, Match.DressName(id)), 240, 46, 24);
+            _views.Add((id, view));
+        }
+
+        /// <summary>Each must-have's score, drawn with the sketchbook sidebar's own progress bars.</summary>
+        private static void Bars(RectTransform card, CSteamID id, int rows)
+        {
+            var holder = Theme.NewRect("MustHaves", card);
+            var layout = holder.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = BarGap;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            Theme.Size(holder, -1, rows * (BarH + BarGap));
+
+            Match.Submissions.TryGetValue(id, out var sub);
+            if (sub == null || !sub.hasDress || sub.objectives == null || sub.objectives.Count == 0)
+            {
+                var note = Theme.Text(holder, MustHaveLine(id), 22, body: true, align: TextAlignmentOptions.Center, fit: true);
+                note.color = Theme.ButtonInk;
+                Theme.Size(note, -1, BarH * 2);
+                return;
+            }
+            foreach (var o in sub.objectives) Bar(holder, o, CardW - 48);
+        }
+
+        /// <summary>One must-have's score as the sketchbook sidebar draws it (plain text if its bar can't be found).</summary>
+        internal static void Bar(RectTransform parent, ObjectiveScore o, float width)
+        {
+            var slot = Theme.NewRect("Bar", parent);
+            Theme.Size(slot, -1, BarH);
+            string label = o.label ?? o.text ?? "";
+            string score = o.numeric ? $"{Mathf.FloorToInt(o.current)}/{Mathf.RoundToInt(o.target)}" : "";
+            var prefab = BarPrefab();
+            if (prefab != null)
+            {
+                try
+                {
+                    var d = Object.Instantiate(prefab, slot, false);
+                    d.enabled = false; // no animation or sound: these are final scores
+                    var rt = (RectTransform)d.transform;
+                    float h0 = rt.rect.height > 1 ? rt.rect.height : 40f;
+                    float k = BarH / h0;
+                    rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+                    rt.anchoredPosition = Vector2.zero;
+                    rt.localScale = Vector3.one * k;
+                    rt.sizeDelta = new Vector2(width / k, h0);
+                    var t = HarmonyLib.Traverse.Create(d);
+                    Color C(string f) => t.Field(f).GetValue<Color>();
+                    float f01 = o.numeric && o.target > 0 ? Mathf.Clamp01(o.current / o.target) : o.met ? 1f : 0f;
+                    d.labelText.text = label;
+                    d.labelText.enableAutoSizing = true; // long must-haves shrink to fit rather than trail off
+                    d.labelText.fontSizeMax = d.labelText.fontSize;
+                    d.labelText.fontSizeMin = d.labelText.fontSize * 0.55f;
+                    d.scoreText.text = score + (o.met ? (o.numeric ? " " : "") + "<sprite name=\"tick\">" : "");
+                    d.scoreText.color = C("scoreColour");
+                    d.fill.fillAmount = d.flash.fillAmount = f01;
+                    d.fill.color = o.met ? C("barColourComplete") : C("barColourIncomplete");
+                    d.outline.color = o.met ? C("outlineColourComplete") : C("outlineColourIncomplete");
+                    foreach (var gr in d.GetComponentsInChildren<Graphic>(true)) gr.raycastTarget = false; // clicks go to the card
+                    return;
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning("Couldn't draw a must-have bar: " + e.Message);
+                    foreach (Transform c in slot) Object.Destroy(c.gameObject);
+                }
+            }
+            var line = Theme.Text(slot, $"{label}  {score}{(o.met ? "  \u2713" : "")}", 22, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
+            line.color = o.met ? Theme.Ink : Theme.ButtonInk;
+            Theme.Stretch(line.rectTransform);
+        }
+
+        /// <summary>The sketchbook sidebar's progress-bar row, from the workshop's commission display.</summary>
+        private static RequirementProgressDisplay BarPrefab()
+        {
+            if (_barPrefab != null) return _barPrefab;
+            try
+            {
+                var display = Object.FindObjectsByType<ComissionScoreDisplay>(FindObjectsInactive.Include, FindObjectsSortMode.None).FirstOrDefault();
+                if (display != null) _barPrefab = HarmonyLib.Traverse.Create(display).Field("scorePrefab").GetValue<RequirementProgressDisplay>();
+                if (_barPrefab == null) Plugin.Log.LogWarning("Must-have bars unavailable; showing them as text.");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Must-have bars unavailable: " + e.Message); }
+            return _barPrefab;
         }
 
         private static void ToggleRank(CSteamID id)
@@ -205,9 +365,28 @@ namespace DressmakerVersus
             _ballotDirty = true;
         }
 
-        /// <summary>Redraws the badges when the ranking changes; the line under them four times a second (ballots, leavers, the vote's clock).</summary>
+        private static void Unrank(int place)
+        {
+            if (Match.HaveVoted || place >= _ranking.Count) return;
+            _ranking.RemoveAt(place);
+            Theme.Sound("pathItemRemove");
+            _ballotDirty = true;
+        }
+
+        /// <summary>What to do next, in so many words.</summary>
+        private static string Prompt(int ranked, int total)
+        {
+            if (Match.HaveVoted) return "Vote sent!";
+            if (ranked == 0) return total == 1 ? "Click the dress to rank it" : "Click your favourite dress first";
+            if (ranked < total - 1) return $"Now click your {Words.Ordinal(ranked + 1)} favourite";
+            if (ranked == total - 1) return $"Last one: click the dress that's left to put it {Words.Ordinal(total)}";
+            return "All ranked! Send your vote, or click a pick above to change it";
+        }
+
+        /// <summary>Redraws the picks when the ranking changes; the lines under them four times a second (ballots, leavers, the vote's clock).</summary>
         private static void RefreshBallot()
         {
+            bool voted = Match.HaveVoted;
             if (_ballotDirty)
             {
                 foreach (var kv in _badges)
@@ -216,30 +395,52 @@ namespace DressmakerVersus
                     kv.Value.transform.parent.gameObject.SetActive(place >= 0);
                     if (place >= 0) kv.Value.text = Words.Ordinal(place + 1);
                 }
+                for (int i = 0; i < _slots.Count; i++)
+                {
+                    bool filled = i < _ranking.Count;
+                    Theme.SetLabel(_slots[i], filled ? $"<size=80%>{Words.Ordinal(i + 1)}</size>\n{Match.DressName(_ranking[i])}" : Words.Ordinal(i + 1));
+                    // No pressed outline here: its side flourishes run over the dress name in a slot this small.
+                    _slots[i].GetComponentInChildren<TMP_Text>(true).color = filled ? Theme.Ink : Theme.ButtonInk;
+                    _slots[i].interactable = filled && !voted;
+                    _slots[i].gameObject.GetOrAddComponent<CanvasGroup>().alpha = filled ? 1f : 0.55f;
+                }
             }
             else if (Time.unscaledTime < _nextBallotCheck) return;
             _nextBallotCheck = Time.unscaledTime + 0.25f;
 
+            // The 3D buttons wake up as the dresses arrive.
+            string views = string.Concat(_views.Select(v => DressView.Has(v.id) ? "1" : "0"));
+            if (views != _viewsKey)
+            {
+                _viewsKey = views;
+                foreach (var (id, b) in _views)
+                {
+                    bool has = DressView.Has(id);
+                    bool sewn = Match.Submissions.TryGetValue(id, out var s) && s.hasDress;
+                    Theme.SetLabel(b, has ? "See it in 3D" : sewn ? "3D on its way..." : "Nothing to see");
+                    Theme.SetEnabled(b, has);
+                }
+            }
+
             int total = Match.VoteOrder.Count;
-            bool voted = Match.HaveVoted;
-            string text = voted
-                ? Match.WaitingLine() ?? "Vote sent!"
-                : _ranking.Count == total ? "All ranked. Happy with it?" : $"Ranked {_ranking.Count} of {total}";
+            string text = voted ? Match.WaitingLine() ?? "Vote sent!" : "";
             if (!voted && Match.VoteEndsAt > 0)
             {
                 int left = Mathf.Max(0, Mathf.CeilToInt(Match.VoteEndsAt - Time.realtimeSinceStartup));
-                if (left <= 30) text += left > 0 ? $"  ·  {left}s left to vote" : "  ·  Voting's closed";
+                text = left > 0 ? $"{left / 60}:{left % 60:00} left to vote" : "Voting's closed";
             }
             bool countNow = voted && SteamLobby.IsHost && Match.WaitingOn.Count > 0;
-            string key = text + countNow + _ranking.Count;
+            string key = text + countNow + _ranking.Count + voted;
             if (!_ballotDirty && key == _ballotKey) return;
             _ballotDirty = false;
             _ballotKey = key;
             _ballotStatus.text = text;
+            _prompt.text = Prompt(_ranking.Count, total);
             Theme.SetEnabled(_send, !voted && _ranking.Count == total);
             Theme.SetEnabled(_restart, !voted && _ranking.Count > 0);
             _send.gameObject.SetActive(!countNow);
             _countNow.gameObject.SetActive(countNow);
+            if (voted) foreach (var s in _slots) s.interactable = false;
         }
 
         // ---------- round results ----------
@@ -262,7 +463,7 @@ namespace DressmakerVersus
                 var w = standings[0].id;
                 bool tied = standings.Count > 1 && standings[1].place == 1;
                 Theme.Size(Theme.Text(winnerBox, tied ? "Best dress (a tie!)" : "Best dress", 30, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 40);
-                DressPicture(winnerBox, w, 600, 338);
+                DressPicture(Theme.Row(winnerBox, 0), w, 420, 420);
                 Theme.Size(Theme.Text(winnerBox, Match.DressName(w), 44, align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 56);
                 var by = Theme.Text(winnerBox, $"by {SteamLobby.Name(w)}  \u00b7  {PointsLine(w)}", 26, body: true, align: TextAlignmentOptions.Center, singleLine: true, fit: true);
                 by.color = Theme.ButtonInk;
@@ -433,7 +634,7 @@ namespace DressmakerVersus
                 if (r.mustHaves.Count > 0)
                     Theme.Text(section, "Must-haves: " + string.Join("  \u00b7  ", r.mustHaves), 24, body: true, align: TextAlignmentOptions.Center).color = Theme.ButtonInk;
                 var picRow = Theme.Row(section, 0);
-                Theme.RoundedPicture(picRow, r.photo, 800, 450, "No photo of this one");
+                Theme.RoundedPicture(picRow, r.photo, 560, 560, "No photo of this one");
                 Theme.Size(Theme.Text(section, $"Best dress: {r.dressName} by {SteamLobby.Name(r.winner)}  ({Words.Points(r.winnerPoints)})", 34,
                     align: TextAlignmentOptions.Center, singleLine: true, fit: true), -1, 48);
             }

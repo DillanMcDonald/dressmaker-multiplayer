@@ -12,7 +12,7 @@ namespace DressmakerVersus
     internal static class TestSeed
     {
         private static ConfigEntry<int> _seed;
-        private static ConfigEntry<string> _drop;
+        private static ConfigEntry<string> _drop, _sample;
         private static readonly System.Collections.Generic.HashSet<string> _dropped = new System.Collections.Generic.HashSet<string>();
         private static int _picks;
 
@@ -22,7 +22,13 @@ namespace DressmakerVersus
                 "Nonzero makes briefs and starting patterns repeat exactly, for recorded test runs. Leave 0 to play.");
             _drop = config.Bind("Testing", "DropMessages", "",
                 "Lobby messages to pretend were lost, once each per launch (comma-separated, e.g. vote_start,results). Leave empty to play.");
+            _sample = config.Bind("Testing", "SampleDress", "",
+                "A saved submission folder (with dress.json, result.json and photo.png) to hand in instead of an empty dress. Leave empty to play.");
         }
+
+        /// <summary>Test only: the submission folder to hand in in place of an empty dress, or null.</summary>
+        public static string SampleDress =>
+            _sample != null && !string.IsNullOrEmpty(_sample.Value) && System.IO.Directory.Exists(_sample.Value) ? _sample.Value : null;
 
         /// <summary>Test only: lose the first incoming lobby message of each type named in DropMessages.</summary>
         public static bool DropOnce(string type)

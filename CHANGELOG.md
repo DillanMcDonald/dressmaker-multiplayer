@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0
+
+Everyone in a match needs this version: hand-ins now carry each dress and its scores.
+
+**Voting, made clearer**
+- The ballot has a **Your ranking** strip: one slot per place, filling in as you click dresses. Click a slot to take that pick back.
+- The place badge and "Yours" sit beside each photo, not on it.
+- A line above the dresses says what to do next: "Click your favourite dress first", "Now click your 2nd favourite"... through to "All ranked!".
+- Every dress shows how it did against the brief, with the sketchbook's own must-have bars (quality, styles, colours and so on, with a tick when met).
+- **See it in 3D** on each dress puts it on the photo studio's mannequin to turn and zoom. The studio's photo tools are put away: just the dress, the arrows to turn and zoom it, its must-have scores under them, and a card on the left to go back. Your picks are kept while you look.
+- The vote's clock shows the whole time, not just the last 30 seconds.
+
+**House rules**
+- Sewing time now starts at **20 minutes** (was 15). The host can still change it.
+- Whoever sets the brief can change **this round's budget and sewing time** again. They start from the lobby's.
+
+**Photos**
+- Dress photos are square everywhere (ballot, results, look back), so the top and bottom aren't cut off any more.
+
+**Screen tidying**
+- The status bar at the top fades while the pointer is over it (as the sewing clock does), so it never hides the game's buttons. The clock has a third spot, bottom right, if both its usual spots are taken.
+
+**Fewer notes**
+- Dropped the ones that repeated what's already on screen: the round's start (the page-turn says it), "the brief is in your sketchbook" (the gold note says it a moment later), and "time to vote" (the ballot opens).
+- Handing in is one note now: must-haves met, gold spent and gold saved.
+
 ## 0.7.0
 
 Everyone in a match needs this version.

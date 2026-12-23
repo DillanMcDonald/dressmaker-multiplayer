@@ -48,11 +48,15 @@ namespace DressmakerVersus
         public bool hasPhoto;
         public string dressName;
         public List<ObjectiveScore> objectives = new List<ObjectiveScore>();
+        /// <summary>The dress itself, in the game's own save format, for the others to see it in 3D. Not written to result.json.</summary>
+        [JsonIgnore] public string dressJson;
     }
 
     public class ObjectiveScore
     {
         public string text;
+        /// <summary>The short name the sketchbook's sidebar shows next to its progress bar.</summary>
+        public string label;
         public bool numeric;
         public float current;
         public float target;
@@ -414,6 +418,7 @@ namespace DressmakerVersus
                     {
                         numeric = Safe(() => req.HasNumericScore),
                         text = Safe(req.GetSketchbookDisplayString) ?? req.GetType().Name,
+                        label = Safe(req.GetSidebarLabel),
                         current = Safe(() => req.GetCurrentScore(dress, quest)),
                         target = Safe(req.GetTargetScore),
                         met = Safe(() => req.IsMet(dress, quest)),
@@ -423,9 +428,14 @@ namespace DressmakerVersus
                 result.objectivesMet = result.objectives.Count(o => o.met);
             });
 
+            if (!result.hasDress && TestSeed.SampleDress != null)
+                Try("hand in the test sample", () => photo = UseSample(result, TestSeed.SampleDress) ?? photo);
             Try("create the submission folder", () => Directory.CreateDirectory(dir));
-            if (result.hasDress)
+            if (result.hasDress && result.dressJson == null)
+            {
                 Try("save dress.json", () => FileSystem.SaveObjectToJSONFile(GM.activeDress.state, Path.Combine(dir, "dress.json")));
+                Try("pack the dress", () => result.dressJson = DressJson.Write(GM.activeDress.state));
+            }
             if (photo != null)
                 Try("save photo.png", () => { File.WriteAllBytes(Path.Combine(dir, "photo.png"), photo); result.hasPhoto = true; });
             Try("save result.json", () => File.WriteAllText(Path.Combine(dir, "result.json"), JsonConvert.SerializeObject(result, Formatting.Indented)));
@@ -433,10 +443,26 @@ namespace DressmakerVersus
                                $"spent {result.goldSpent}/{round.wallet}, photo={result.hasPhoto}, name=\"{result.dressName}\"");
 
             Cleanup(round);
-            try { Submitted?.Invoke(result, dir); }
+            try { Submitted?.Invoke(result, dir); } // the match says "handed in", with these numbers
             catch (Exception e) { Plugin.Log.LogError("Submitted handler failed: " + e); }
-            Notify.Show($"Submitted! {result.objectivesMet}/{result.objectivesTotal} objectives met, spent {result.goldSpent}/{round.wallet}." +
-                        (Savings > 0 && Match.RoundIndex + 1 < Match.RoundCount ? $" The other {Savings} gold goes in the piggy bank for next time." : ""), 6f);
+        }
+
+        /// <summary>Test only: a saved submission's dress, scores and photo in place of an empty dress.</summary>
+        private static byte[] UseSample(SubmissionResult result, string folder)
+        {
+            var saved = JsonConvert.DeserializeObject<SubmissionResult>(File.ReadAllText(Path.Combine(folder, "result.json")));
+            result.objectives = saved.objectives;
+            result.objectivesTotal = saved.objectivesTotal;
+            result.objectivesMet = saved.objectivesMet;
+            result.allObjectivesMet = saved.allObjectivesMet;
+            result.quality = saved.quality;
+            if (string.IsNullOrEmpty(result.dressName)) result.dressName = saved.dressName;
+            foreach (var o in result.objectives) if (o.label == null) o.label = o.text?.Split(':')[0];
+            result.dressJson = DressJson.Write(FileSystem.LoadObjectFromJSONFile<DressState>(Path.Combine(folder, "dress.json")));
+            result.hasDress = true;
+            Plugin.Log.LogWarning("Test: handing in the sample dress from " + folder);
+            string photo = Path.Combine(folder, "photo.png");
+            return File.Exists(photo) ? File.ReadAllBytes(photo) : null;
         }
 
         /// <summary>End the round while the workshop scene is still running.</summary>

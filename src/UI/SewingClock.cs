@@ -37,6 +37,7 @@ namespace DressmakerVersus
         {
             (new Vector2(0, 1), new Vector2(Margin, -108)),
             (new Vector2(0, 0), new Vector2(Margin, 100)),
+            (new Vector2(1, 0), new Vector2(-Margin - Width, 100)),
         };
         private static RectTransform[] _probes;
         private static int _spot = -1;
@@ -140,7 +141,7 @@ namespace DressmakerVersus
         /// Dress the clock in the frame the game's own gold counter wears (dark wood with brass corners), so it
         /// reads as part of the workshop HUD. Keeps the plain name-tab look if the counter can't be found.
         /// </summary>
-        private static bool WearHudFrame(RectTransform root)
+        internal static bool WearHudFrame(RectTransform root)
         {
             var back = root.Find("Back")?.GetComponent<Image>();
             var gold = Object.FindFirstObjectByType<GoldDisplay>(FindObjectsInactive.Include);
@@ -207,7 +208,7 @@ namespace DressmakerVersus
             _spot = best;
             Theme.Pin(_root, Spots[best].pin, Spots[best].offset);
             _root.pivot = new Vector2(0.5f, 0.5f); // grow from the middle when it pulses
-            _root.anchoredPosition += new Vector2(Width / 2, Spots[best].pin.y > 0.5f ? -Height / 2 : Height / 2);
+            _root.anchoredPosition += new Vector2(Spots[best].pin.x > 0.5f ? -Width / 2 : Width / 2, Spots[best].pin.y > 0.5f ? -Height / 2 : Height / 2);
         }
 
         private static Rect ScreenRect(RectTransform rt, Camera cam)

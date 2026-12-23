@@ -12,7 +12,7 @@ namespace DressmakerVersus.Net
     public class LobbySettings
     {
         public int costCap = 400;
-        public int timeLimitMinutes = 15;   // 0 = no timer
+        public int timeLimitMinutes = 20;   // 0 = no timer
         public bool objectiveBonus = true;  // +1 point to each player whose dress meets every must-have
         public float difficulty = 0.5f;     // used when the setter shuffles the brief
         public int laps = 1;                // times around the table: each player sets this many briefs

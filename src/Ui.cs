@@ -81,6 +81,7 @@ namespace DressmakerVersus
         private static float _next;
         private static TMP_Text _label;
         private static GameObject _root;
+        private static CanvasGroup _group;
 
         /// <summary>
         /// Four times a second: the line says who everyone is waiting on, so it changes as dresses
@@ -88,6 +89,12 @@ namespace DressmakerVersus
         /// </summary>
         public static void Update()
         {
+            // See-through under the pointer, like the sewing clock, so it never hides the game's own buttons beneath.
+            if (_group != null && _root.activeSelf)
+            {
+                bool over = RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_label.transform.parent, Input.mousePosition, null);
+                _group.alpha = Mathf.MoveTowards(_group.alpha, over ? 0.15f : 1f, Time.unscaledDeltaTime * 5f);
+            }
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 0.25f;
             if (_label == null && !Create()) return;
@@ -105,6 +112,8 @@ namespace DressmakerVersus
             _root = canvas.gameObject;
             _label = Theme.Pill(canvas.transform, "");
             Theme.Pin((RectTransform)_label.transform.parent, new Vector2(0.5f, 1f), new Vector2(0, -16));
+            _group = canvas.gameObject.AddComponent<CanvasGroup>();
+            _group.blocksRaycasts = _group.interactable = false;
             _root.SetActive(false);
             _shown = null;
             return true;

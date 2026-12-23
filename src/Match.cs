@@ -21,6 +21,8 @@ namespace DressmakerVersus
         public bool hasDress = true;
         public bool hasPhoto = true;
         public int goldSpent;
+        /// <summary>Each must-have's score against its target, in the brief's order, as the sketchbook showed it.</summary>
+        public List<ObjectiveScore> objectives;
     }
 
     /// <summary>One finished round, kept for the end-of-match look back.</summary>
@@ -91,6 +93,8 @@ namespace DressmakerVersus
 
         public static Dictionary<CSteamID, SubmitNotice> Submissions { get; } = new Dictionary<CSteamID, SubmitNotice>();
         public static Dictionary<CSteamID, Texture2D> Photos { get; } = new Dictionary<CSteamID, Texture2D>();
+        /// <summary>This round's dresses in the game's save format, to see them in 3D while voting.</summary>
+        public static readonly Dictionary<CSteamID, string> DressJsons = new Dictionary<CSteamID, string>();
         /// <summary>This round's photos as they were sent, kept to pass on to anyone who rejoins.</summary>
         private static Dictionary<CSteamID, byte[]> PhotoJpegs { get; } = new Dictionary<CSteamID, byte[]>();
         /// <summary>The dresses in ballot order; dress i is shown as letter A + i.</summary>
@@ -243,6 +247,7 @@ namespace DressmakerVersus
             foreach (var t in Photos.Values) if (t != null && !History.Any(r => r.photo == t)) Object.Destroy(t); // the winners' live on in the look back
             Photos.Clear();
             PhotoJpegs.Clear();
+            DressJsons.Clear();
             _myBrief = _mySubmit = _myBallot = null;
             VoteOrder.Clear();
             Ballots.Clear();
@@ -432,11 +437,13 @@ namespace DressmakerVersus
                 ["history"] = history,
             });
             foreach (var kv in PhotoJpegs) PhotoShare.SendTo(to, RoundIndex, kv.Key, kv.Value);
+            foreach (var kv in DressJsons) SendDress(to, kv.Key, kv.Value);
             foreach (var r in History.Where(r => r.jpeg != null)) PhotoShare.SendTo(to, r.index, r.winner, r.jpeg);
         }
 
         private static void OnDirect(CSteamID sender, string type, JObject p)
         {
+            if (type == "dress") { OnDress(sender, p); return; }
             if (type != "sync") return;
             if (!_awaitingSync || sender != SteamLobby.Owner) { Plugin.Log.LogInfo("Ignored a catch-up we didn't ask for"); return; }
             try { ApplySync(p); }
@@ -458,6 +465,7 @@ namespace DressmakerVersus
             var mySubmit = _mySubmit;
             var myBallot = _myBallot;
             var myJpeg = PhotoJpegs.GetValueOrDefault(SteamLobby.Me);
+            var myDress = DressJsons.GetValueOrDefault(SteamLobby.Me);
             int savings = wasActive ? Round.Savings : Rejoin.SavedGold(SteamLobby.Lobby);
             var held = _held.ToList();
             var heldPhotos = _heldPhotos.ToList();
@@ -526,6 +534,7 @@ namespace DressmakerVersus
                         PhotoJpegs[SteamLobby.Me] = myJpeg;
                         PhotoShare.SendToOthers(RoundIndex, myJpeg);
                     }
+                    if (myDress != null) ShareDress(myDress);
                     SteamLobby.Send("submitted", mySubmit);
                 }
                 if (phase == MatchPhase.Voting && !HaveVoted && myBallot != null) SteamLobby.Send("ballot", myBallot);
@@ -1013,10 +1022,7 @@ namespace DressmakerVersus
                     Fx.Wipe($"Round {RoundIndex + 1}", IAmSetter ? "Your turn to set the brief" : $"{_setterName} is setting the brief", () =>
                     {
                         if (RoundIndex != shown || Phase != MatchPhase.Briefing) return;
-                        VoteWindow.Close();
-                        Notify.Show(IAmSetter
-                            ? $"Round {RoundIndex + 1}: your turn to set the brief!"
-                            : $"Round {RoundIndex + 1}: {_setterName} is setting the brief. Thread your needles...", 5f);
+                        VoteWindow.Close(); // the wipe itself says whose brief it is
                         _wantBrief = true;
                         if (IAmSetter && VersusProfile.InGame) BriefWindow.Open();
                     });
@@ -1035,16 +1041,16 @@ namespace DressmakerVersus
                     BriefArrivedAt = Time.realtimeSinceStartup;
                     BriefWindow.Close();
                     _wantBrief = false;
-                    // Budget and time always come from the lobby, whatever the setter's client sent.
+                    // The setter picks this round's budget and time (starting from the lobby's); kept within the lobby's ranges.
                     var spec = p["spec"].ToObject<BriefSpec>();
-                    spec.costCap = SteamLobby.Settings.costCap;
-                    spec.timeLimitSeconds = SteamLobby.Settings.timeLimitMinutes * 60;
+                    spec.costCap = Mathf.Clamp(spec.costCap, Steps.CostMin, Steps.CostMax);
+                    spec.timeLimitSeconds = Mathf.Clamp(spec.timeLimitSeconds, 0, Steps.MinutesMax * 60);
                     CurrentBrief = spec;
                     spec.occasion = Words.Clean(spec.occasion, Words.OccasionLength);
                     CurrentTheme = BriefLoader.OccasionOf(spec);
                     CurrentStyle = BriefLoader.ClientOf(spec.client)?.PrettyName;
                     _startPending = true;
-                    Notify.Show(IAmSetter ? "Brief sent! Now sew your own." : "The brief is in your sketchbook. Get sewing!", 4f);
+                    // No note here: the round's own (gold and clock) comes a moment later.
                     ReplayEarly();
                     break;
 
@@ -1081,10 +1087,12 @@ namespace DressmakerVersus
                     if (!first) break;
                     if (sender == SteamLobby.Me)
                     {
-                        var left = WaitingOn;
-                        bool untimed = SteamLobby.IsHost && CurrentBrief != null && CurrentBrief.timeLimitSeconds <= 0;
-                        Notify.Show(left.Count == 0 ? "Dress handed in! That's every dress."
-                            : $"Dress handed in! {WaitingForDresses(left)}." + (untimed ? " You can call time from the menu." : ""), 6f);
+                        // One note for the hand-in: how it did. The status bar says who's still sewing.
+                        bool untimed = SteamLobby.IsHost && CurrentBrief != null && CurrentBrief.timeLimitSeconds <= 0 && WaitingOn.Count > 0;
+                        Notify.Show(!n.hasDress ? "Handed in (nothing sewn)."
+                            : $"Dress handed in! {n.objectivesMet} of {n.objectivesTotal} must-haves met, {n.goldSpent} gold spent" +
+                              (Round.Savings > 0 && RoundIndex + 1 < RoundCount ? $", {Round.Savings} saved for next round." : "."), 6f);
+                        if (untimed) Notify.Show("No clock this round: call time from the menu when you're ready.", 6f);
                     }
                     else if (SteamLobby.Find(sender) != null)
                         Notify.Show($"{SteamLobby.Name(sender)} handed in their dress!", 3f);
@@ -1110,7 +1118,6 @@ namespace DressmakerVersus
                     var others = missing.Where(id => id != SteamLobby.Me).ToList();
                     if (others.Count > 0)
                         Notify.Show($"No dress from {Names(others)} in time, so {(others.Count == 1 ? "theirs is" : "theirs are")} up empty.", 6f);
-                    Notify.Show(missing.Count == 0 ? "Every dress is in. Time to vote!" : "Time to vote!", 4f);
                     _wantVote = true;
                     VoteWindow.Open();
                     ReplayEarly();
@@ -1242,6 +1249,8 @@ namespace DressmakerVersus
                 }
                 catch (System.Exception e) { Plugin.Log.LogError("Couldn't share the photo: " + e); }
             }
+            if (r.dressJson != null) ShareDress(r.dressJson);
+            foreach (var o in r.objectives) o.text = null; // the label says it; lobby messages are small
             SendSubmission(new SubmitNotice
             {
                 round = RoundIndex,
@@ -1252,7 +1261,29 @@ namespace DressmakerVersus
                 goldSpent = r.goldSpent,
                 hasDress = r.hasDress,
                 hasPhoto = r.hasPhoto && Photos.ContainsKey(SteamLobby.Me),
+                objectives = r.objectives,
             });
+        }
+
+        /// <summary>Our dress, peer to peer to everyone else (lobby messages are too small for it).</summary>
+        private static void ShareDress(string json)
+        {
+            DressJsons[SteamLobby.Me] = json;
+            foreach (var m in SteamLobby.Members.Where(m => m.id != SteamLobby.Me)) SendDress(m.id, SteamLobby.Me, json);
+        }
+
+        private static void SendDress(CSteamID to, CSteamID owner, string json) =>
+            Direct.Send(to, "dress", new JObject { ["index"] = RoundIndex, ["owner"] = Key(owner), ["json"] = json });
+
+        /// <summary>A dress to see in 3D: from its maker, or passed on by the host after we rejoined.</summary>
+        private static void OnDress(CSteamID sender, JObject p)
+        {
+            if (!Active || _awaitingSync || p == null) return; // a catch-up brings them again
+            var owner = Id(p["owner"]);
+            if (sender != owner && sender != SteamLobby.Owner) return;
+            if ((int?)p["index"] != RoundIndex || !SetterOrder.Contains(owner)) return;
+            var json = (string)p["json"];
+            if (!string.IsNullOrEmpty(json)) DressJsons[owner] = json;
         }
 
         /// <summary>A dress photo: this round's, or (passed on by the host after we rejoined) an earlier round's winner.</summary>

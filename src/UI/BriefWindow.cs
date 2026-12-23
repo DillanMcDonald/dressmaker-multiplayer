@@ -11,7 +11,7 @@ using Object = UnityEngine.Object;
 
 namespace DressmakerVersus
 {
-    /// <summary>This round's setter writes the brief: occasion (picked or typed), a client and must-haves. Budget and time are the lobby's.</summary>
+    /// <summary>This round's setter writes the brief: occasion (picked or typed), a client, must-haves, and this round's budget and time (starting from the lobby's).</summary>
     internal static class BriefWindow
     {
         private const int MaxObjectives = 6; // more doesn't fit the list, and is no fun to sew
@@ -23,7 +23,7 @@ namespace DressmakerVersus
         private static Cycler _sourceRow;
         private static TMP_InputField _occasionInput;
         private static string[] _themeLabels, _styleLabels;
-        private static int _theme, _style = -1, _quality;
+        private static int _theme, _style = -1, _quality, _cost, _minutes;
         private static int _kind, _option, _amount = MustHaveKinds.All[0].Default;
         private static List<KeyValuePair<string, string>> _options;
         private static int _preset;
@@ -55,6 +55,8 @@ namespace DressmakerVersus
                 return styles.Length > 0 ? $"{c.PrettyName}  ({styles})" : c.PrettyName;
             }).ToArray();
             RandomizeValues();
+            _cost = SteamLobby.Settings.costCap;
+            _minutes = SteamLobby.Settings.timeLimitMinutes;
             SetKind(_kind);
             Build();
             Sync();
@@ -135,6 +137,8 @@ namespace DressmakerVersus
                 client = _style >= 0 ? _clients[_style].name : null,
                 measurementPreset = _preset,
                 requirements = reqs,
+                costCap = _cost,
+                timeLimitSeconds = _minutes * 60,
             };
         }
 
@@ -240,11 +244,10 @@ namespace DressmakerVersus
             _styleRow = Picker(look, "Client", d => _style = MathUtils.Wrap(_style + d, -1, _clients.Count - 1), 84);
             _portrait = PortraitFrame(_styleRow);
             _qualityRow = Picker(look, "Minimum quality", d => _quality = Mathf.Clamp(_quality + 5 * d, 0, 100));
-            Theme.Text(left, "Budget and time (set by the host)", 36, singleLine: true, fit: true);
+            Theme.Text(left, "Budget and time (this round)", 36, singleLine: true, fit: true);
             var limits = Theme.Group(left, 4);
-            _costRow = Theme.Cycle(limits, "Fabric budget", _ => { }, 230);
-            _timeRow = Theme.Cycle(limits, "Sewing time", _ => { }, 230);
-            _costRow.Editable = _timeRow.Editable = false;
+            _costRow = Picker(limits, "Fabric budget", d => _cost = Steps.Cost(_cost, d));
+            _timeRow = Picker(limits, "Sewing time", d => _minutes = Steps.Minutes(_minutes, d));
 
             // Right: must-haves
             var right = Theme.Column(columns, -1, 10);
@@ -292,8 +295,8 @@ namespace DressmakerVersus
             _styleRow.Set(_style < 0 ? "Nobody in particular" : _styleLabels[_style]);
             ShowPortrait(_style < 0 ? null : _clients[_style]);
             _qualityRow.Set(_quality == 0 ? "Any" : _quality.ToString());
-            _costRow.Set(SteamLobby.Settings.costCap + " gold");
-            _timeRow.Set(Steps.MinutesLabel(SteamLobby.Settings.timeLimitMinutes));
+            _costRow.Set(_cost + " gold");
+            _timeRow.Set(Steps.MinutesLabel(_minutes));
             var kind = Kind;
             _kindRow.Set(kind.Label);
             _whichRow.Set(kind.HasOptions && _options.Count > 0 ? _options[_option].Value : "");
