@@ -76,6 +76,8 @@ namespace DressmakerVersus
         /// <summary>How long to wait for the host's catch-up before asking again, and how many times to ask.</summary>
         private const float SyncRetrySeconds = 6f;
         private const int SyncTries = 5;
+        /// <summary>How long a client may disagree with the host's published state before acting on it (lobby data lags chat a little).</summary>
+        private const float StateGraceSeconds = 5f;
 
         public static MatchPhase Phase { get; private set; } = MatchPhase.None;
         public static bool Active => Phase != MatchPhase.None;
@@ -183,6 +185,12 @@ namespace DressmakerVersus
         private static float _nextConnectionCheck, _nextRejoinTry;
         /// <summary>What we sent this round that the host must have (brief, dress, ballot), sent again if it went missing while we were away.</summary>
         private static JObject _myBrief, _mySubmit, _myBallot;
+        /// <summary>When we last sent (or resent) whichever of those the host hasn't confirmed yet.</summary>
+        private static float _mineSentAt;
+        /// <summary>This catch-up is for a client that never left but fell out of step (a lost message), not a rejoin.</summary>
+        private static bool _resyncing;
+        private static float _nextStateCheck, _offSince;
+        private static string _offKey;
         /// <summary>Dresses and ballots that arrived before this client reached their phase (lobby chat has no order across senders).</summary>
         private static readonly List<(CSteamID sender, string type, JObject p)> _early = new List<(CSteamID, string, JObject)>();
 
@@ -222,7 +230,8 @@ namespace DressmakerVersus
             _byes.Clear();
             _held.Clear();
             _heldPhotos.Clear();
-            _awaitingSync = _dropped = false;
+            _awaitingSync = _dropped = _resyncing = false;
+            _offKey = null;
             _formerHost = CSteamID.Nil;
             _wantVote = false;
             ResetRound();
@@ -281,6 +290,12 @@ namespace DressmakerVersus
         {
             float now = Time.realtimeSinceStartup;
             if (_awaitingSync && now - _syncAskedAt > SyncRetrySeconds) AskForSync();
+            if (now > _nextStateCheck)
+            {
+                _nextStateCheck = now + 0.5f;
+                PublishState();
+                CheckInStep(now);
+            }
             if (!Active) return;
             if (now > _nextConnectionCheck)
             {
@@ -341,6 +356,12 @@ namespace DressmakerVersus
                 if (Active) ResendMine();
                 return;
             }
+            _resyncing = false;
+            StartSync();
+        }
+
+        private static void StartSync()
+        {
             _awaitingSync = true;
             _syncTries = 0;
             _held.Clear();
@@ -355,7 +376,8 @@ namespace DressmakerVersus
                 _awaitingSync = false;
                 Plugin.Log.LogWarning("The host never caught us up");
                 Notify.Show("Couldn't catch up with the match, sorry.", 6f);
-                if (!Active) { Rejoin.Clear(); SteamLobby.Leave(); }
+                if (!Active && !_resyncing) { Rejoin.Clear(); SteamLobby.Leave(); }
+                _resyncing = false;
                 return;
             }
             _syncAskedAt = Time.realtimeSinceStartup;
@@ -439,6 +461,8 @@ namespace DressmakerVersus
             int savings = wasActive ? Round.Savings : Rejoin.SavedGold(SteamLobby.Lobby);
             var held = _held.ToList();
             var heldPhotos = _heldPhotos.ToList();
+            bool resync = _resyncing;
+            _resyncing = false;
 
             ResetState(); // also clears _awaitingSync and the held lists
             Round.Savings = savings;
@@ -515,7 +539,8 @@ namespace DressmakerVersus
             LobbyWindow.Close();
             SteamLobby.SyncPresence();
             Rejoin.Save();
-            Notify.Show("You're back in the match!", 4f);
+            if (!wasActive) SteamLobby.SetMemberFlag(SteamLobby.MemberReady, false); // ready again for the next match, from the lobby
+            Notify.Show(resync ? "Caught up with the circle." : "You're back in the match!", 4f);
             if (!VersusProfile.Active) VersusProfile.Enter();
 
             foreach (var (sender, type, msg) in held) Handle(sender, type, msg);
@@ -528,6 +553,82 @@ namespace DressmakerVersus
             if (_myBrief != null && Phase == MatchPhase.Briefing) SteamLobby.Send("brief", _myBrief);
             if (_mySubmit != null && Phase == MatchPhase.Designing) SteamLobby.Send("submitted", _mySubmit);
             if (_myBallot != null && Phase == MatchPhase.Voting) SteamLobby.Send("ballot", _myBallot);
+        }
+
+        // ---------- keeping in step ----------
+        // Lobby chat is reliable in practice, but one lost message could leave a player on the wrong screen for good.
+        // So the host also publishes where the match is as lobby data, which Steam keeps in step for every member
+        // (and hands to anyone joining). Each client checks it against its own picture: behind means ask for the
+        // catch-up; its own brief, dress or ballot not listed means send it again. Every message involved is safe to
+        // apply twice, so a resend or an unneeded catch-up costs nothing.
+
+        private static void PublishState()
+        {
+            if (!SteamLobby.IsHost || _dropped || _awaitingSync) return;
+            SteamLobby.SetState(!Active ? "" : new JObject
+            {
+                ["i"] = RoundIndex,
+                ["p"] = (int)Phase,
+                ["s"] = Ids(Submissions.Keys),
+                ["b"] = Ids(Ballots.Keys),
+                ["r"] = History.Count,
+            }.ToString(Newtonsoft.Json.Formatting.None));
+        }
+
+        private static void CheckInStep(float now)
+        {
+            if (SteamLobby.IsHost || !SteamLobby.InLobby || _dropped || _awaitingSync) { _offKey = null; return; }
+            JObject st;
+            try { st = JObject.Parse(SteamLobby.State); }
+            catch { _offKey = null; return; }
+            int index = (int?)st["i"] ?? -1;
+            var phase = (MatchPhase)((int?)st["p"] ?? 0);
+            var subs = st["s"]?.Select(Id).ToList() ?? new List<CSteamID>();
+            var ballots = st["b"]?.Select(Id).ToList() ?? new List<CSteamID>();
+            int scored = (int?)st["r"] ?? 0;
+            bool here = Active && index == RoundIndex && phase == Phase;
+
+            // The host hasn't got what we sent: send it again (once every few seconds until it's listed).
+            // A setter moves on to sewing as soon as it sends the brief, so the host still briefing means it's lost.
+            if (Active && index == RoundIndex && now - _mineSentAt > StateGraceSeconds)
+            {
+                string again = null;
+                if (phase == MatchPhase.Briefing && _myBrief != null) { again = "brief"; SteamLobby.Send("brief", _myBrief); }
+                else if (!here) { }
+                else if (Phase == MatchPhase.Designing && _mySubmit != null && !subs.Contains(SteamLobby.Me)) { again = "dress"; SteamLobby.Send("submitted", _mySubmit); }
+                else if (Phase == MatchPhase.Voting && _myBallot != null && !ballots.Contains(SteamLobby.Me)) { again = "ballot"; SteamLobby.Send("ballot", _myBallot); }
+                if (again != null)
+                {
+                    _mineSentAt = now;
+                    Plugin.Log.LogWarning($"The host hasn't got our {again}; sending it again");
+                }
+            }
+
+            // Are we where the host is? (Ahead is fine: the host's state lags its own messages a little.)
+            string off = null;
+            if (!Active)
+            {
+                if (phase == MatchPhase.Loading && SteamLobby.Seated(SteamLobby.Lobby).Contains(SteamLobby.Me)) off = "missed the start";
+            }
+            else if (Phase == MatchPhase.Over) { }
+            else if (phase == MatchPhase.Over) off = "missed the end";
+            else if (index > RoundIndex || (index == RoundIndex && phase > Phase)) off = "behind";
+            else if (index == RoundIndex && History.Count < scored) off = "missed a round's scores"; // the next round came, but not the results before it
+            else if (here && Phase == MatchPhase.Designing && subs.Any(id => !Submissions.ContainsKey(id))) off = "missing a dress";
+            if (off == null) { _offKey = null; return; }
+
+            string key = $"{off} {index} {phase} {subs.Count} {scored}";
+            if (key != _offKey) { _offKey = key; _offSince = now; return; }
+            if (now - _offSince < StateGraceSeconds) return;
+            _offKey = null;
+
+            Plugin.Log.LogWarning($"Out of step with the host ({off}: host at round {index + 1} {phase}, us at round {RoundIndex + 1} {Phase}); catching up");
+            if (off == "missed the end") Handle(SteamLobby.Owner, "match_over", new JObject());
+            else
+            {
+                _resyncing = true;
+                StartSync();
+            }
         }
 
         /// <summary>
@@ -701,6 +802,7 @@ namespace DressmakerVersus
                 return;
             }
             _myBrief = new JObject { ["index"] = RoundIndex, ["spec"] = JObject.FromObject(spec) };
+            _mineSentAt = Time.realtimeSinceStartup;
             SteamLobby.Send("brief", _myBrief);
         }
 
@@ -710,6 +812,7 @@ namespace DressmakerVersus
         {
             if (Phase != MatchPhase.Voting) return;
             _myBallot = new JObject { ["index"] = RoundIndex, ["ranking"] = Ids(ranking) };
+            _mineSentAt = Time.realtimeSinceStartup;
             SteamLobby.Send("ballot", _myBallot);
         }
 
@@ -777,6 +880,7 @@ namespace DressmakerVersus
         private static void SendSubmission(SubmitNotice n)
         {
             _mySubmit = JObject.FromObject(n);
+            _mineSentAt = Time.realtimeSinceStartup;
             SteamLobby.Send("submitted", _mySubmit);
             Rejoin.Save(); // the piggy bank changed
         }
@@ -942,6 +1046,9 @@ namespace DressmakerVersus
                     _startPending = true;
                     Notify.Show(IAmSetter ? "Brief sent! Now sew your own." : "The brief is in your sketchbook. Get sewing!", 4f);
                     ReplayEarly();
+                    break;
+
+                case "brief" when sender == SteamLobby.Me: // our own, sent again in case the host missed it
                     break;
 
                 case "brief":

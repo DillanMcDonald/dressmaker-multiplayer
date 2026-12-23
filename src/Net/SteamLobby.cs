@@ -40,6 +40,8 @@ namespace DressmakerVersus.Net
         public const string DataSettings = "dmv_settings";
         /// <summary>While a match runs: who's in it (space-separated ids). Only they can come back in; empty between matches.</summary>
         public const string DataSeated = "dmv_seated";
+        /// <summary>While a match runs: where the host has it (round, phase, who's handed in and voted), so anyone who missed a message can tell.</summary>
+        public const string DataState = "dmv_state";
         public const string MemberReady = "ready";
         public const string MemberInGame = "ingame";
         public const int MaxMembers = 8;
@@ -152,6 +154,15 @@ namespace DressmakerVersus.Net
         public static void SetSeated(IEnumerable<CSteamID> ids)
         {
             if (IsHost) SteamMatchmaking.SetLobbyData(Lobby, DataSeated, string.Join(" ", ids.Select(i => i.m_SteamID)));
+        }
+
+        /// <summary>The host's match state, as last published; empty between matches.</summary>
+        public static string State => InLobby ? SteamMatchmaking.GetLobbyData(Lobby, DataState) ?? "" : "";
+
+        /// <summary>The host publishes where the match is. Steam only sends it on when it changes.</summary>
+        public static void SetState(string state)
+        {
+            if (IsHost && State != state) SteamMatchmaking.SetLobbyData(Lobby, DataState, state);
         }
 
         /// <summary>Steam still counts us in our lobby (false after a dropped connection removed us).</summary>
@@ -368,7 +379,9 @@ namespace DressmakerVersus.Net
             try
             {
                 var env = JObject.Parse(Encoding.UTF8.GetString(Buffer, 0, len).TrimEnd('\0'));
-                Dispatch(sender, (string)env["t"], env["p"] as JObject);
+                string type = (string)env["t"];
+                if (TestSeed.DropOnce(type)) { Plugin.Log.LogWarning($"Test: dropped '{type}' from {Name(sender)}"); return; }
+                Dispatch(sender, type, env["p"] as JObject);
             }
             catch (Exception e)
             {

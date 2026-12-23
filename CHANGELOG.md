@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+Everyone in a match needs this version.
+
+**Nobody gets left behind**
+- The host now keeps a running note of where the match is (the round, what's happening, who's handed in and who's voted), and every game checks itself against it.
+- If a message goes missing on the way and your game falls behind (still sewing when everyone's voting, say), it notices within a few seconds and catches up with the host, keeping your dress in progress.
+- If your brief, dress or vote never reached the host, your game sends it again until it's in. Nothing gets counted twice.
+- Testers can pretend messages were lost with the new `DropMessages` setting under `[Testing]`. Leave it empty to play.
+
 ## 0.6.0
 
 Everyone in a match needs this version: photos and catch-ups travel in a new form.

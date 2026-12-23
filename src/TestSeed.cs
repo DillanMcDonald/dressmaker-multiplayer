@@ -12,11 +12,26 @@ namespace DressmakerVersus
     internal static class TestSeed
     {
         private static ConfigEntry<int> _seed;
+        private static ConfigEntry<string> _drop;
+        private static readonly System.Collections.Generic.HashSet<string> _dropped = new System.Collections.Generic.HashSet<string>();
         private static int _picks;
 
-        public static void Bind(ConfigFile config) =>
+        public static void Bind(ConfigFile config)
+        {
             _seed = config.Bind("Testing", "Seed", 0,
                 "Nonzero makes briefs and starting patterns repeat exactly, for recorded test runs. Leave 0 to play.");
+            _drop = config.Bind("Testing", "DropMessages", "",
+                "Lobby messages to pretend were lost, once each per launch (comma-separated, e.g. vote_start,results). Leave empty to play.");
+        }
+
+        /// <summary>Test only: lose the first incoming lobby message of each type named in DropMessages.</summary>
+        public static bool DropOnce(string type)
+        {
+            if (_drop == null || string.IsNullOrEmpty(_drop.Value) || type == null || _dropped.Contains(type)) return false;
+            foreach (var t in _drop.Value.Split(','))
+                if (t.Trim() == type) { _dropped.Add(type); return true; }
+            return false;
+        }
 
         public static bool On => _seed != null && _seed.Value != 0;
 
