@@ -487,6 +487,8 @@ namespace DressmakerVersus
         private const int RoundTex = 64, RoundRadius = 24;
         private const float RoundRing = 3.5f;
         private static Sprite _roundFill, _roundRing;
+        /// <summary>The rounded fill on its own, 9-sliced.</summary>
+        internal static Sprite RoundedFill => _roundFill ?? (_roundFill = RoundedSprite(false));
 
         internal static Image RoundedImage(Transform parent, string name, bool ring, float side)
         {

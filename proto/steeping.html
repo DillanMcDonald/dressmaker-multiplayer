@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Steeping prototype</title>
+<!--
+  Browser copy of src/UI/Steeping.cs for fast iteration. Same rules; the look is being reworked here first.
+  Tweak CONFIG (or the dev panel, toggle with `) and refresh. Port settled changes back to the C#.
+  Leaves are drawn per cell from a 4-neighbour mask (same clump or not), so the look can be rebuilt in Unity
+  as a set of autotile sprites.
+-->
+<style>
+  :root { --ink: #5b403d; --ink-soft: #594d4a; --accent: #a84229; --paper: #efe6d9; --cream: #f8f2e8; }
+  body { margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: center;
+         background: radial-gradient(ellipse at 50% 40%, #4a3f3b, #2c2523); font-family: 'Palatino Linotype', 'Book Antiqua', Georgia, serif; color: var(--ink); }
+  #panel { background: radial-gradient(ellipse at 30% 20%, #f5eee3, var(--paper) 70%); border-radius: 22px; padding: 26px 44px 30px;
+           box-shadow: 0 18px 60px #000a, inset 0 0 0 2px #e2d5c3, inset 0 0 0 7px var(--paper), inset 0 0 0 8px #d9c9b4; }
+  h1 { margin: 0 0 6px; text-align: center; font-weight: normal; font-size: 34px; letter-spacing: .5px; }
+  .orn { text-align: center; color: #b79f88; letter-spacing: 6px; margin-bottom: 8px; font-size: 14px; }
+  #row { display: flex; gap: 36px; align-items: stretch; }
+  #side { width: 300px; display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 40px; }
+  .label { font-size: 13px; letter-spacing: 3px; text-transform: uppercase; color: #9b8574; }
+  #sips { font-size: 64px; line-height: 1; color: var(--accent); margin: 6px 0 14px; font-variant-numeric: lining-nums; }
+  .chips { display: flex; gap: 10px; justify-content: center; min-height: 32px; }
+  .chip { font-size: 16px; padding: 5px 14px; border-radius: 99px; background: #e6dacb; color: var(--ink-soft); }
+  .chip:empty { display: none; }
+  hr { width: 70%; border: 0; border-top: 1px solid #d9c9b4; margin: 26px 0 18px; }
+  #keys { margin-top: auto; display: grid; grid-template-columns: auto auto; gap: 9px 12px; align-items: center; font-size: 17px; color: var(--ink-soft); }
+  #keys span:nth-child(odd) { text-align: right; }
+  #keys span:nth-child(even) { text-align: left; }
+  kbd { display: inline-block; min-width: 26px; padding: 3px 8px; border-radius: 6px; background: var(--cream); border: 1px solid #cdbba6; border-bottom-width: 3px;
+        font: 14px 'Segoe UI', sans-serif; color: var(--ink); text-align: center; }
+  .hint { margin-top: 22px; font-size: 16px; font-style: italic; color: #8a7565; }
+  #dev { position: fixed; top: 10px; right: 10px; background: #fffd; color: #222; font: 13px monospace; padding: 10px; border-radius: 8px; display: none; width: 280px; }
+  #dev label { display: block; margin: 6px 0; }
+  #dev input[type=range] { width: 150px; vertical-align: middle; }
+  #dev input[type=text] { width: 100%; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <h1>A cup of tea</h1>
+  <div class="orn">~ ❦ ~</div>
+  <div id="row">
+    <canvas id="cup"></canvas>
+    <div id="side">
+      <div class="label">Sips</div>
+      <div id="sips">0</div>
+      <div class="chips"><span class="chip" id="best"></span><span class="chip" id="steep"></span></div>
+      <hr>
+      <div class="label">Next leaf</div>
+      <canvas id="next" width="180" height="120"></canvas>
+      <div id="keys">
+        <span><kbd>A</kbd> <kbd>D</kbd></span><span>move</span>
+        <span><kbd>W</kbd></span><span>turn</span>
+        <span><kbd>S</kbd></span><span>sink faster</span>
+        <span><kbd>Space</kbd></span><span>drop</span>
+        <span><kbd>Esc</kbd></span><span>restart (here)</span>
+      </div>
+      <div class="hint">Fill a layer of the cup and it steeps away.</div>
+      <div style="font-size:12px;opacity:.4;margin-top:8px">` dev panel</div>
+    </div>
+  </div>
+</div>
+
+<div id="dev">
+  <b>dev</b> (changes apply live; Esc = new game)
+  <label>base fall <input type="range" id="d_fall" min="0.2" max="1.5" step="0.05"> <span></span>s</label>
+  <label>speed-up/steep <input type="range" id="d_decay" min="0.6" max="1" step="0.01"> <span></span></label>
+  <label>layers/steep <input type="range" id="d_lps" min="1" max="15" step="1"> <span></span></label>
+  <label>cols <input type="range" id="d_cols" min="6" max="14" step="1"> <span></span> (new game)</label>
+  <label>rows <input type="range" id="d_rows" min="10" max="24" step="1"> <span></span> (new game)</label>
+  <label>cup insets (bottom row first, rest 0):<input type="text" id="d_insets"></label>
+  <label>clumps (JSON):<input type="text" id="d_clumps"></label>
+  <label><input type="checkbox" id="d_ghost"> ghost (landing preview)</label>
+  <label><input type="checkbox" id="d_steam" checked> steam</label>
+</div>
+
+<script>
+// ---------- tunables (mirror Steeping.cs) ----------
+const CONFIG = {
+  cols: 10, rows: 17, cell: 40,
+  layersPerSteep: 6,
+  baseFall: 0.65, decay: 0.85, minFall: 0.07, softFall: 0.045,
+  repeatDelay: 0.17, repeatRate: 0.055,
+  // Inset(y) => y<2?3 : y<5?2 : y<9?1 : 0   (y=0 is the bottom row)
+  insets: [3, 3, 2, 2, 2, 1, 1, 1, 1],
+  clumps: [
+    [[0,0],[1,0]],
+    [[0,0],[1,0],[2,0]],
+    [[0,0],[1,0],[0,1]],
+    [[0,0],[1,0],[0,1],[1,1]],
+    [[0,0],[1,0],[1,1],[2,1]],
+    [[0,0],[1,0],[2,0],[0,1]],
+  ],
+  sips: [0, 100, 250, 450, 700],
+  ghost: false,
+  steam: true,
+};
+
+const FORTUNES = [
+  "A bird: something bold will serve you well this round.",
+  "A key: the must-haves are easier than they look.",
+  "A bell: good news arrives with the next brief.",
+  "A ribbon: a finishing touch will tie it all together.",
+  "A moon: trust the quieter colours tonight.",
+  "A star: someone will love your dress more than you expect.",
+  "A needle: patience now, and the seams will thank you.",
+  "A flower: let the fabric do the talking.",
+  "A teapot: a friend is about to surprise you.",
+  "A crown: aim high; the judges are in a generous mood.",
+  "A bridge: an old idea will carry you somewhere new.",
+  "A butterfly: change the sleeves. Trust me.",
+  "A spool: there's more thread left than you think.",
+  "A heart: sew the one you'd wear yourself.",
+  "A ladder: one rung at a time, and you'll reach the podium.",
+  "A cat: be curious, and a little bit fussy.",
+];
+
+// ---------- palette ----------
+const INK = '#5b403d', CREAM = '#f8f2e8', FONT = "'Palatino Linotype', 'Book Antiqua', Georgia, serif";
+const LEAF = {
+  active:  { body: [0.42, 0.49, 0.21], edge: '#2d3315', vein: 'rgba(214,214,150,0.75)' },
+  settled: { body: [0.31, 0.34, 0.17], edge: '#262a14', vein: 'rgba(190,185,130,0.45)' },
+};
+const TEA_TOP = [[0.86, 0.71, 0.48], [0.55, 0.34, 0.20]], TEA_BOT = [[0.72, 0.53, 0.31], [0.36, 0.21, 0.12]]; // [light, steeped]
+
+function rgb(c, a = 1) { return `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`; }
+function lerp(a, b, t) { return a.map((v, i) => v + (b[i] - v) * t); }
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+// ---------- the cup ----------
+let Cols, Rows, C, LEFT, TOP;
+const inset = y => y < CONFIG.insets.length ? CONFIG.insets[y] : 0;
+const inCup = (x, y) => y >= 0 && y < Rows && x >= inset(y) && x < Cols - inset(y);
+const px = x => LEFT + x * C, py = y => TOP + (Rows - 1 - y) * C; // Unity y is up; canvas y is down
+
+const cup = document.getElementById('cup'), ctx = cup.getContext('2d');
+const nextCv = document.getElementById('next'), nctx = nextCv.getContext('2d');
+
+// ---------- state ----------
+// filled[x][y] = 0 for empty, else the id of the clump the leaf came from (so a clump stays one leaf once settled).
+let filled, clump, next, pos, score, best = +(localStorage.teaBest || 0), layers, level, over, fallTimer, holdTimer, holdDir;
+let fortune = null, pieceId = 0, flashes = [], clock = 0;
+// Smooth drawing on top of the grid rules: where the leaf is drawn (eases after the logical position), its turn,
+// the settle after a steep, and a hard-drop streak.
+let visX = 0, visY = 0, spin = 0, settle = { shift: [], t: 1 }, streak = null;
+const SMOOTH = { slide: 28, spinTime: 0.11, settleTime: 0.2, streakTime: 0.16 };
+const ease = t => 1 - Math.pow(1 - clamp01(t), 3);
+
+function newGame() {
+  Cols = CONFIG.cols; Rows = CONFIG.rows; C = CONFIG.cell;
+  LEFT = 34; TOP = 70;
+  cup.width = Cols * C + LEFT + 80; cup.height = Rows * C + TOP + 70;
+  filled = Array.from({ length: Cols }, () => Array(Rows).fill(0));
+  score = layers = level = 0; over = false; holdDir = 0; holdTimer = 0; flashes = []; fortune = null;
+  next = pick(); spawn();
+}
+const pick = () => CONFIG.clumps[Math.floor(Math.random() * CONFIG.clumps.length)].map(c => [...c]);
+
+function spawn() {
+  clump = next; next = pick(); pieceId++;
+  const w = Math.max(...clump.map(c => c[0])) + 1, h = Math.max(...clump.map(c => c[1])) + 1;
+  pos = [Math.floor((Cols - w) / 2), Rows - h];
+  fallTimer = 0; visX = pos[0]; visY = pos[1]; spin = 0;
+  if (!fits(clump, pos)) gameOver();
+}
+const fits = (cl, p) => cl.every(([x, y]) => inCup(p[0] + x, p[1] + y) && !filled[p[0] + x][p[1] + y]);
+const fallInterval = () => Math.max(CONFIG.minFall, CONFIG.baseFall * Math.pow(CONFIG.decay, level));
+
+function move(dx) { const to = [pos[0] + dx, pos[1]]; if (!fits(clump, to)) return false; pos = to; return true; }
+
+function turn() {
+  let t = clump.map(([x, y]) => [y, -x]);
+  const mx = Math.min(...t.map(c => c[0])), my = Math.min(...t.map(c => c[1]));
+  t = t.map(([x, y]) => [x - mx, y - my]);
+  for (const dx of [0, -1, 1, -2, 2]) {
+    const to = [pos[0] + dx, pos[1]];
+    if (fits(t, to)) { clump = t; pos = to; spin = 1; return true; }
+  }
+  return false;
+}
+
+function lock() {
+  for (const [x, y] of clump) filled[pos[0] + x][pos[1] + y] = pieceId;
+  const cleared = steep();
+  if (cleared > 0) {
+    score += CONFIG.sips[Math.min(cleared, 4)] * (level + 1);
+    layers += cleared;
+    level = Math.floor(layers / CONFIG.layersPerSteep);
+  }
+  spawn();
+}
+
+function steep() {
+  const gone = [];
+  for (let y = 0; y < Rows; y++) { let full = true; for (let x = inset(y); x < Cols - inset(y); x++) full = full && !!filled[x][y]; if (full) gone.push(y); }
+  if (gone.length) { // each surviving row drops by the number of cleared rows below it
+    settle = { shift: Array(Rows).fill(0), t: 0 }; let f = 0;
+    for (let o = 0; o < Rows; o++) if (!gone.includes(o)) { settle.shift[f] = o - f; f++; }
+  }
+  let cleared = 0;
+  for (let y = 0; y < Rows; y++) {
+    let full = true;
+    for (let x = inset(y); x < Cols - inset(y); x++) full = full && !!filled[x][y];
+    if (!full) continue;
+    flashes.push({ y: y + cleared, t: 0 }); // where it was on screen, before the rows above settled
+    cleared++;
+    for (let yy = y; yy < Rows; yy++) for (let x = 0; x < Cols; x++) {
+      const above = yy + 1 < Rows ? filled[x][yy + 1] : 0;
+      filled[x][yy] = inCup(x, yy) ? above : 0;
+    }
+    y--;
+  }
+  return cleared;
+}
+
+function gameOver() {
+  over = true;
+  const record = score > best;
+  if (record) { best = score; localStorage.teaBest = best; }
+  let seed = 0;
+  for (let y = 0; y < Rows; y++) for (let x = 0; x < Cols; x++) if (filled[x][y]) seed = (seed * 31 + x * 7 + y * 13) | 0;
+  fortune = { text: FORTUNES[Math.abs(seed) % FORTUNES.length], sips: plural(score, 'sip') + (record && score > 0 ? '  · your best yet!' : '') };
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+// ---------- leaves ----------
+// Each cell is drawn from which of its four neighbours belong to the same leaf: joined sides run to the cell edge,
+// free corners round off, and a leaf's ends (one joined side) come to a point. Outlines first, then bodies, then
+// veins, so seams between cells of one leaf vanish.
+const DIRS = [[0, 1, 'T'], [1, 0, 'R'], [0, -1, 'B'], [-1, 0, 'L']];
+
+function leafCells(cells) { // cells: [{x, y, id, kind}] → each with its join mask
+  const at = new Map(cells.map(c => [c.x + ',' + c.y, c]));
+  for (const c of cells) {
+    c.j = {};
+    for (const [dx, dy, k] of DIRS) { const n = at.get((c.x + dx) + ',' + (c.y + dy)); c.j[k] = !!n && n.id === c.id; }
+    c.links = DIRS.filter(d => c.j[d[2]]).length;
+  }
+  return cells;
+}
+
+function cellShape(g, c, s, X, Y, grow) {
+  // X, Y: top-left on canvas; s: cell size; grow: outline width
+  const m = s * 0.1 - grow, r = s * 0.32 + grow, tip = s * 0.5 + grow;
+  const T = c.j.T, R = c.j.R, B = c.j.B, L = c.j.L;
+  const x0 = X + (L ? 0 : m), x1 = X + s - (R ? 0 : m), y0 = Y + (T ? 0 : m), y1 = Y + s - (B ? 0 : m);
+  // A leaf's end: round the far side fully so it reads as a tip.
+  const end = c.links === 1, far = end ? (T ? 'B' : B ? 'T' : L ? 'R' : 'L') : null;
+  const rad = (a, b) => (c.j[a] || c.j[b]) ? 0 : (far === a || far === b) ? tip : c.links === 0 ? tip : r;
+  const w = x1 - x0, h = y1 - y0, lim = Math.min(w, h) / 2;
+  g.roundRect(x0, y0, w, h, [rad('T', 'L'), rad('T', 'R'), rad('B', 'R'), rad('B', 'L')].map(v => Math.min(v, lim)));
+}
+
+function drawLeaves(g, cells, s, toX, toY, opts = {}) {
+  leafCells(cells);
+  const style = c => LEAF[c.kind] || LEAF.settled;
+  // Ghost: outline only.
+  if (opts.ghost) {
+    g.save(); g.setLineDash([4, 4]); g.lineWidth = 1.5; g.strokeStyle = 'rgba(60,35,20,0.45)';
+    for (const c of cells) { g.beginPath(); cellShape(g, c, s, toX(c.vx ?? c.x), toY(c.vy ?? c.y), 0); g.stroke(); }
+    g.restore(); return;
+  }
+  // Shadow + outline pass.
+  g.fillStyle = 'rgba(50,25,10,0.22)';
+  for (const c of cells) { g.beginPath(); cellShape(g, c, s, toX(c.vx ?? c.x) + 2, toY(c.vy ?? c.y) + 3, 1); g.fill(); }
+  for (const c of cells) { g.fillStyle = style(c).edge; g.beginPath(); cellShape(g, c, s, toX(c.vx ?? c.x), toY(c.vy ?? c.y), 2); g.fill(); }
+  // Bodies: a gentle light-to-dark across each whole leaf, with a slight shade per leaf.
+  const box = new Map();
+  for (const c of cells) {
+    const b = box.get(c.id) || { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+    b.x0 = Math.min(b.x0, toX(c.vx ?? c.x)); b.y0 = Math.min(b.y0, toY(c.vy ?? c.y)); b.x1 = Math.max(b.x1, toX(c.vx ?? c.x) + s); b.y1 = Math.max(b.y1, toY(c.vy ?? c.y) + s);
+    box.set(c.id, b);
+  }
+  for (const c of cells) {
+    const b = box.get(c.id), base = style(c).body, k = 1 + (((c.id * 37) % 9) - 4) * 0.018;
+    const grad = g.createLinearGradient(b.x0, b.y0, b.x1, b.y1);
+    grad.addColorStop(0, rgb(base.map(v => clamp01(v * k * 1.18))));
+    grad.addColorStop(1, rgb(base.map(v => v * k * 0.86)));
+    g.fillStyle = grad; g.beginPath(); cellShape(g, c, s, toX(c.vx ?? c.x), toY(c.vy ?? c.y), 0); g.fill();
+  }
+  // Veins: a midrib through every cell of the leaf, and side veins off it.
+  g.save(); g.lineCap = 'round';
+  for (const c of cells) {
+    const cx = toX(c.vx ?? c.x) + s / 2, cy = toY(c.vy ?? c.y) + s / 2, v = style(c).vein;
+    const joined = DIRS.filter(d => c.j[d[2]]);
+    g.strokeStyle = v; g.lineWidth = s * 0.06; g.beginPath();
+    for (const [dx, dy] of joined) { g.moveTo(cx, cy); g.lineTo(cx + dx * s / 2, cy - dy * s / 2); }
+    let along; // the midrib's direction through this cell, for the side veins
+    if (joined.length === 0) { g.moveTo(cx - s * 0.26, cy + s * 0.26); g.lineTo(cx + s * 0.26, cy - s * 0.26); along = [0.71, 0.71]; }
+    else if (joined.length === 1) { const [dx, dy] = joined[0]; g.moveTo(cx, cy); g.lineTo(cx - dx * s * 0.3, cy + dy * s * 0.3); along = [dx, dy]; }
+    else along = [joined[0][0], joined[0][1]];
+    g.stroke();
+    g.lineWidth = s * 0.03; g.globalAlpha = 0.7; g.beginPath();
+    const [ax, ay] = along, nx = -ay, ny = ax;
+    for (const side of [1, -1]) for (const t of [-0.18, 0.12]) {
+      const sx = cx + ax * t * s, sy = cy - ay * t * s;
+      g.moveTo(sx, sy); g.lineTo(sx + (nx * side * 0.26 + ax * 0.14) * s, sy - (ny * side * 0.26 + ay * 0.14) * s);
+    }
+    g.stroke(); g.globalAlpha = 1;
+  }
+  g.restore();
+}
+
+// ---------- drawing ----------
+function cupPath(g) {
+  g.beginPath();
+  g.moveTo(px(inset(0)), py(0) + C);
+  for (let y = 0; y < Rows; y++) { g.lineTo(px(inset(y)), py(y) + C); g.lineTo(px(inset(y)), py(y)); }
+  for (let y = Rows - 1; y >= 0; y--) { g.lineTo(px(Cols - inset(y)), py(y)); g.lineTo(px(Cols - inset(y)), py(y) + C); }
+  g.closePath();
+}
+
+function draw() {
+  const g = ctx;
+  g.clearRect(0, 0, cup.width, cup.height);
+  const depth = clamp01(level / 8);
+  const top = lerp(TEA_TOP[0], TEA_TOP[1], depth), bot = lerp(TEA_BOT[0], TEA_BOT[1], depth);
+  const cupTop = py(Rows - 1), cupBot = py(0) + C, midX = px(Cols / 2);
+  g.lineJoin = 'round';
+
+  // Saucer.
+  const sw = (Cols - 2 * inset(0)) * C + 170;
+  g.fillStyle = 'rgba(40,20,10,0.18)'; g.beginPath(); g.ellipse(midX + 3, cupBot + 16, sw / 2, 17, 0, 0, 7); g.fill();
+  g.fillStyle = CREAM; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.ellipse(midX, cupBot + 10, sw / 2, 16, 0, 0, 7); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(91,64,61,0.25)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(midX, cupBot + 8, sw / 2 - 30, 9, 0, 0, 7); g.stroke();
+
+  // Handle, on the wide upper part of the cup.
+  const hx = px(Cols - inset(Rows - 1)), hy = py(Rows - 1) + C * 3.2;
+  for (const [w, col] of [[22, INK], [15, CREAM]]) { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); g.ellipse(hx + 6, hy, 34, 52, 0, -Math.PI / 2, Math.PI / 2); g.stroke(); }
+
+  // Porcelain wall: ink edge, cream body; the tea then covers its inner half.
+  cupPath(g);
+  g.lineWidth = 22; g.strokeStyle = INK; g.stroke();
+  g.lineWidth = 17; g.strokeStyle = CREAM; g.stroke();
+
+  // Tea.
+  g.save(); cupPath(g); g.clip();
+  const tg = g.createLinearGradient(0, cupTop, 0, cupBot); tg.addColorStop(0, rgb(top)); tg.addColorStop(1, rgb(bot));
+  g.fillStyle = tg; g.fillRect(0, 0, cup.width, cup.height);
+  const hl = g.createLinearGradient(px(0), 0, px(Cols), 0);
+  hl.addColorStop(0, 'rgba(255,250,235,0.16)'); hl.addColorStop(0.35, 'rgba(255,250,235,0)'); hl.addColorStop(1, 'rgba(60,25,5,0.10)');
+  g.fillStyle = hl; g.fillRect(0, 0, cup.width, cup.height);
+  g.strokeStyle = 'rgba(70,35,10,0.07)'; g.lineWidth = 1; g.beginPath();
+  for (let y = 1; y < Rows; y++) { g.moveTo(0, py(y) + C + 0.5); g.lineTo(cup.width, py(y) + C + 0.5); }
+  g.stroke();
+
+  // Leaves.
+  const cells = [];
+  const st = 1 - ease(settle.t);
+  for (let y = 0; y < Rows; y++) for (let x = 0; x < Cols; x++)
+    if (filled[x][y]) cells.push({ x, y, vy: y + (settle.shift[y] || 0) * st, id: filled[x][y], kind: 'settled' });
+  if (CONFIG.ghost && !over) {
+    let gp = [...pos]; while (fits(clump, [gp[0], gp[1] - 1])) gp[1]--;
+    if (gp[1] !== pos[1]) drawLeaves(g, clump.map(([x, y]) => ({ x: gp[0] + x, y: gp[1] + y, id: -1 })), C, px, py, { ghost: true });
+  }
+  drawLeaves(g, cells, C, px, py);
+
+  // Hard-drop streak: a pale wake above where the leaf landed.
+  if (streak) {
+    const a = 1 - streak.t;
+    for (const [x, y] of streak.cells) {
+      const gr = g.createLinearGradient(0, py(y + streak.from), 0, py(y) + C / 2);
+      gr.addColorStop(0, 'rgba(255,248,225,0)'); gr.addColorStop(1, `rgba(255,248,225,${0.45 * a})`);
+      g.fillStyle = gr; g.fillRect(px(x) + C * 0.2, py(y + streak.from), C * 0.6, (streak.from) * C + C / 2);
+    }
+  }
+
+  // The falling leaf, drawn where it glides, mid-turn if turning.
+  if (!over) {
+    const act = clump.map(([x, y]) => ({ x: pos[0] + x, y: pos[1] + y, vx: visX + x, vy: visY + y, id: pieceId, kind: 'active' }));
+    const w = Math.max(...clump.map(c => c[0])) + 1, h = Math.max(...clump.map(c => c[1])) + 1;
+    const cx = px(visX + w / 2), cy = py(visY + h - 1) + h * C / 2;
+    g.save(); g.translate(cx, cy); g.rotate(-Math.PI / 2 * (1 - ease(1 - spin))); g.translate(-cx, -cy);
+    drawLeaves(g, act, C, px, py);
+    g.restore();
+  }
+
+  // A layer steeping away: a pale shimmer where it was.
+  for (const f of flashes) {
+    const a = 1 - f.t / 0.45; g.fillStyle = `rgba(255,246,220,${0.75 * a})`;
+    g.fillRect(0, py(f.y) - 4 * (1 - a), cup.width, C + 8 * (1 - a));
+  }
+  // Inner shadow along the wall.
+  cupPath(g); g.lineWidth = 10; g.strokeStyle = 'rgba(60,30,10,0.16)'; g.stroke();
+  g.restore();
+
+  // Rim highlight across the top.
+  g.lineCap = 'round';
+  g.strokeStyle = INK; g.lineWidth = 6; g.beginPath(); g.moveTo(px(0) - 12, cupTop - 1); g.lineTo(px(Cols) + 12, cupTop - 1); g.stroke();
+  g.strokeStyle = CREAM; g.lineWidth = 2; g.beginPath(); g.moveTo(px(0) - 10, cupTop - 2); g.lineTo(px(Cols) + 10, cupTop - 2); g.stroke();
+  g.lineCap = 'butt';
+
+  // Steam.
+  if (CONFIG.steam && !over) {
+    g.lineCap = 'round'; g.lineWidth = 3.5;
+    for (let i = 0; i < 3; i++) {
+      const bx = midX + (i - 1) * C * 1.6, phase = clock * 0.6 + i * 0.37;
+      const life = (phase % 1), a = Math.sin(life * Math.PI) * 0.35;
+      g.strokeStyle = `rgba(255,255,255,${a})`; g.beginPath();
+      for (let k = 0; k <= 14; k++) {
+        const t = k / 14, yy = cupTop - 10 - t * 50 - life * 8;
+        const xx = bx + Math.sin(t * 5 + clock * 2 + i * 2) * 6 * t;
+        k ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
+      }
+      g.stroke();
+    }
+    g.lineCap = 'butt';
+  }
+
+  if (over) drawReading(g);
+
+  // Side.
+  nctx.clearRect(0, 0, nextCv.width, nextCv.height);
+  nctx.fillStyle = '#e6dacb'; nctx.beginPath(); nctx.ellipse(90, 66, 78, 40, 0, 0, 7); nctx.fill();
+  const ns = 34, nw = Math.max(...next.map(c => c[0])) + 1, nh = Math.max(...next.map(c => c[1])) + 1;
+  const ox = 90 - nw * ns / 2, oy = 64 - nh * ns / 2;
+  drawLeaves(nctx, next.map(([x, y]) => ({ x, y, id: 1, kind: 'active' })), ns, x => ox + x * ns, y => oy + (nh - 1 - y) * ns);
+  document.getElementById('sips').textContent = score;
+  document.getElementById('best').textContent = best > 0 ? `best ${Math.max(best, score)}` : '';
+  document.getElementById('steep').textContent = `steep ${level + 1}`;
+}
+
+function drawReading(g) {
+  const w = Cols * C - 30, h = 330, x = px(Cols / 2) - w / 2, y = py(Rows - 1) + 60;
+  g.fillStyle = 'rgba(40,20,10,0.25)'; g.beginPath(); g.roundRect(x + 4, y + 6, w, h, 18); g.fill();
+  g.fillStyle = '#f7f0e5'; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.roundRect(x, y, w, h, 18); g.fill(); g.stroke();
+  g.strokeStyle = '#d9c9b4'; g.lineWidth = 1; g.beginPath(); g.roundRect(x + 7, y + 7, w - 14, h - 14, 13); g.stroke();
+  const cx = x + w / 2; let ty = y + 58;
+  g.textAlign = 'center'; g.fillStyle = INK;
+  g.font = `30px ${FONT}`; g.fillText('The leaves have settled', cx, ty); ty += 30;
+  g.fillStyle = '#b79f88'; g.font = `14px ${FONT}`; g.fillText('~ ❦ ~', cx, ty); ty += 44;
+  g.fillStyle = INK; g.font = `italic 22px ${FONT}`;
+  for (const line of wrap(g, fortune.text, w - 60)) { g.fillText(line, cx, ty); ty += 30; }
+  ty += 26; g.fillStyle = '#a84229'; g.font = `24px ${FONT}`; g.fillText(fortune.sips, cx, ty);
+  ty += 50; g.fillStyle = '#8a7565'; g.font = `17px ${FONT}`; g.fillText('Space for another cup', cx, ty);
+}
+
+function wrap(g, text, width) {
+  const words = text.split(' '), lines = []; let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > width && line) { lines.push(line); line = w; } else line = t; }
+  if (line) lines.push(line); return lines;
+}
+
+// ---------- input + loop (polled like Unity's Input) ----------
+const held = new Set(), pressed = new Set();
+const KEYMAP = { a: 'L', arrowleft: 'L', d: 'R', arrowright: 'R', w: 'U', arrowup: 'U', s: 'D', arrowdown: 'D', ' ': 'SP', enter: 'SP', escape: 'ESC' };
+addEventListener('keydown', e => {
+  if (e.key === '`') { const d = document.getElementById('dev'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; return; }
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  const k = KEYMAP[e.key.toLowerCase()]; if (!k) return;
+  e.preventDefault(); if (!e.repeat) pressed.add(k); held.add(k);
+});
+addEventListener('keyup', e => { const k = KEYMAP[e.key.toLowerCase()]; if (k) held.delete(k); });
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  update(dt); pressed.clear(); draw();
+  requestAnimationFrame(frame);
+}
+
+function update(dt) {
+  clock += dt;
+  for (const f of flashes) f.t += dt;
+  spin = Math.max(0, spin - dt / SMOOTH.spinTime);
+  settle.t += dt / SMOOTH.settleTime;
+  if (streak && (streak.t += dt / SMOOTH.streakTime) >= 1) streak = null;
+  flashes = flashes.filter(f => f.t < 0.45);
+  if (pressed.has('ESC')) { newGame(); return; }
+  if (over) { if (pressed.has('SP')) newGame(); return; }
+  const dir = (held.has('L') ? -1 : 0) + (held.has('R') ? 1 : 0);
+  if (pressed.has('L')) { move(-1); holdDir = -1; holdTimer = CONFIG.repeatDelay; }
+  else if (pressed.has('R')) { move(1); holdDir = 1; holdTimer = CONFIG.repeatDelay; }
+  else if (dir !== 0 && dir === holdDir) { holdTimer -= dt; if (holdTimer <= 0) { move(dir); holdTimer = CONFIG.repeatRate; } }
+  else holdDir = 0;
+
+  if (pressed.has('U')) turn();
+  if (pressed.has('SP')) {
+    const from = visY;
+    while (fits(clump, [pos[0], pos[1] - 1])) pos[1]--;
+    if (from - pos[1] > 0.5) streak = { cells: clump.map(([x, y]) => [pos[0] + x, pos[1] + y]), from: from - pos[1], t: 0 };
+    lock(); return;
+  }
+  fallTimer += dt;
+  const interval = held.has('D') ? Math.min(CONFIG.softFall, fallInterval()) : fallInterval();
+  if (fallTimer >= interval) {
+    fallTimer = 0;
+    if (fits(clump, [pos[0], pos[1] - 1])) pos[1]--; else lock();
+  }
+  if (over) return;
+  // Glide: between steps the leaf sinks continuously; sideways moves ease in.
+  const canFall = fits(clump, [pos[0], pos[1] - 1]);
+  const targetY = pos[1] - (canFall ? clamp01(fallTimer / interval) : 0);
+  const k = Math.min(1, dt * SMOOTH.slide);
+  visX += (pos[0] - visX) * k;
+  visY = Math.abs(targetY - visY) > 1.5 ? targetY : visY + (targetY - visY) * Math.min(1, dt * 40);
+}
+
+// ---------- dev panel ----------
+function bind(id, key, num = true, restart = false) {
+  const el = document.getElementById(id), out = el.nextElementSibling;
+  const show = () => { if (out && out.tagName === 'SPAN') out.textContent = el.value; };
+  el.value = Array.isArray(CONFIG[key]) ? JSON.stringify(CONFIG[key]) : CONFIG[key]; show();
+  el.addEventListener('input', () => {
+    try { CONFIG[key] = num ? +el.value : JSON.parse(el.value); } catch { return; }
+    show(); if (restart) newGame();
+  });
+}
+bind('d_fall', 'baseFall'); bind('d_decay', 'decay'); bind('d_lps', 'layersPerSteep');
+bind('d_cols', 'cols', true, true); bind('d_rows', 'rows', true, true);
+bind('d_insets', 'insets', false, true); bind('d_clumps', 'clumps', false, true);
+for (const [id, key] of [['d_ghost', 'ghost'], ['d_steam', 'steam']]) {
+  const el = document.getElementById(id); el.checked = CONFIG[key]; el.onchange = () => { CONFIG[key] = el.checked; };
+}
+
+newGame();
+const mode = location.hash;
+if (mode === '#selftest') selftest();
+else if (mode === '#showcase') showcase();
+else requestAnimationFrame(frame);
+
+function tick(keys = [], n = 1) { for (let i = 0; i < n; i++) { keys.forEach(k => pressed.add(k)); update(1 / 60); pressed.clear(); } }
+
+// Scripted check (steeping.html#selftest): fill the bottom layer bar one gap, drop a pair in, expect a steep.
+function selftest() {
+  const log = [];
+  filled[3][0] = filled[4][0] = 999;
+  clump = [[0,0],[1,0]]; pos = [4, Rows - 1];
+  tick(['R']); tick(['SP']);
+  log.push(`after pair: score=${score} layers=${layers} row0=${[3,4,5,6].map(x => +!!filled[x][0]).join('')}`);
+  const ok1 = score === 100 && layers === 1;
+  clump = [[0,0],[1,0],[2,0]]; pos = [7, Rows - 1]; turn(); const ok2 = fits(clump, pos);
+  log.push(`turn at wall fits=${ok2} pos=${pos}`);
+  let guard = 0; while (!over && guard++ < 20000) tick([], 1);
+  log.push(`game over=${over} after ${guard} ticks; fortune="${fortune && fortune.text}"`);
+  draw();
+  const pass = ok1 && ok2 && over;
+  document.title = pass ? 'SELFTEST PASS' : 'SELFTEST FAIL';
+  const el = document.createElement('pre'); el.textContent = (pass ? 'PASS\n' : 'FAIL\n') + log.join('\n');
+  el.style.cssText = 'position:fixed;left:8px;top:8px;background:#fff;color:#000;padding:6px;margin:0;font-size:12px';
+  document.body.appendChild(el);
+}
+
+// A mid-game still (steeping.html#showcase), for looking at the style.
+function showcase() {
+  const drops = [[0, [3, 0]], [3, [3, 1]], [1, [6, 2]], [4, [2, 2]], [5, [5, 3]], [2, [1, 5]], [0, [7, 5]], [4, [4, 4]], [1, [0, 9]]];
+  for (const [k, p] of drops) {
+    pieceId++;
+    for (const [x, y] of CONFIG.clumps[k]) if (inCup(p[0] + x, p[1] + y)) filled[p[0] + x][p[1] + y] = pieceId;
+  }
+  clump = CONFIG.clumps[5].map(c => [...c]); turn(); pos = [4, 11]; pieceId++; visX = 4; visY = 11.4; spin = 0;
+  next = CONFIG.clumps[4].map(c => [...c]);
+  score = 1350; best = 2900; level = 2; clock = 0.4; CONFIG.ghost = true;
+  draw();
+}
+</script>
+</body>
+</html>

@@ -44,16 +44,32 @@ namespace DressmakerVersus
             Plugin.Log.LogInfo("Multiplayer button added to title menu.");
         }
 
-        /// <summary>Faint "DM v0.3.0" in the bottom-left corner, mirroring the game's build stamp, so it's clear the mod is on.</summary>
+        /// <summary>
+        /// Faint "DM v0.3.0" in the bottom-left corner, mirroring the game's build stamp, so it's clear the mod is on.
+        /// Clicking it pours a cup of tea (the Steeping game): a little secret, playable in the lobby too.
+        /// </summary>
         private static void AddVersionTag(Transform canvas)
         {
             if (!Theme.Ready) return;
             var tag = Theme.Text(canvas, "DM v" + Plugin.Version, 30, singleLine: true);
             tag.alignment = TextAlignmentOptions.BottomLeft;
             tag.color = new Color(1f, 1f, 1f, 0.35f);
-            tag.raycastTarget = false;
+            tag.raycastTarget = true;
             Theme.Pin(tag.rectTransform, Vector2.zero, new Vector2(24, 12));
-            tag.rectTransform.sizeDelta = new Vector2(300, 40);
+            tag.rectTransform.sizeDelta = new Vector2(tag.preferredWidth + 8, 40);
+            var button = tag.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(Steeping.Open);
+            tag.gameObject.AddComponent<VersionHover>().Init(tag);
+        }
+
+        /// <summary>The version tag brightens a little under the pointer: a hint that it does something.</summary>
+        private class VersionHover : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler
+        {
+            private TMP_Text _t;
+            public void Init(TMP_Text t) => _t = t;
+            public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e) => _t.color = new Color(1f, 1f, 1f, 0.8f);
+            public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e) => _t.color = new Color(1f, 1f, 1f, 0.35f);
         }
 
         private static bool Calls(Button b, string method)

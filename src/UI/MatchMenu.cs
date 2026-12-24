@@ -192,6 +192,7 @@ namespace DressmakerVersus
         private static bool Prefix(GameManager __instance)
         {
             if (NameDressWindow.IsOpen || BriefWindow.Typing) return false; // Esc while typing only leaves the text box
+            if (Steeping.IsOpen) return false; // Esc closes the tea game, nothing else
             if (!Match.Active || !VersusProfile.InGame) return true;
             if (__instance.optionsMenu.IsShowing)
             {
@@ -210,7 +211,7 @@ namespace DressmakerVersus
     [HarmonyPatch(typeof(GameManager), nameof(GameManager.IsPaused), MethodType.Getter)]
     internal static class MatchMenuPausedPatch
     {
-        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsShowing || NameDressWindow.IsOpen || BriefWindow.Typing;
+        private static void Postfix(ref bool __result) => __result |= MatchMenu.IsOpen || VoteWindow.IsShowing || NameDressWindow.IsOpen || BriefWindow.Typing || Steeping.IsOpen;
     }
 
     /// <summary>

@@ -64,7 +64,7 @@ namespace DressmakerVersus
             if (_wantOpen && !IsOpen) Build();
             if (!IsOpen) return;
             if (_panel == null) { Close(); return; } // destroyed with the scene
-            if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (Input.GetKeyDown(KeyCode.Escape) && !Steeping.IsOpen) { Close(); return; }
 
             var view = !SteamLobby.Ready ? View.NoSteam
                 : SteamLobby.InLobby ? View.Lobby

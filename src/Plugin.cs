@@ -94,6 +94,7 @@ namespace DressmakerVersus
             VoteWindow.Update();
             DressView.Update();
             NameDressWindow.Update();
+            Steeping.Update();
 
             if (!VersusProfile.InGame) return;
             VersusProfile.EnsurePrepared();
