@@ -1,0 +1,31 @@
+name: Bug
+description: Something broke or behaved wrong in a Dress-Off
+labels: ["bug", "triage"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: Steps, or the moment in the match it happened (lobby, brief, sewing, voting, results).
+  - type: input
+    id: version
+    attributes:
+      label: Mod version
+      description: Shown bottom-left of the title screen, e.g. 0.9.2.
+  - type: dropdown
+    id: role
+    attributes:
+      label: Were you hosting?
+      options: ["Host", "Guest", "Don't know"]
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: If you can, attach BepInEx/LogOutput.log from the game folder.

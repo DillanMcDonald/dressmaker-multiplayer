@@ -1,0 +1,16 @@
+name: Idea or improvement
+description: Something the mode should do, or do better
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: The idea
+      description: What should change, and why. Who noticed it (players in a match, the host...)?
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Sketches, examples, anything already decided.
