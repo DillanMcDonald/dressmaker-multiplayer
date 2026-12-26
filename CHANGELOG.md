@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
+
+Everyone in a circle needs the same version, so Windows players should update too: the **Update** button next to a friend's circle does it in a click.
 
 **Mac**
 - Dressmaker Multiplayer now runs on the Mac version of Dressmaker, and Mac and Windows players can share a circle. A Mac installer package finds the game in your Steam library, adds BepInEx and the mod, and sets Dressmaker's Steam launch option; a matching uninstaller package takes it all away again.
