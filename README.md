@@ -4,17 +4,29 @@
 
 ![A client at the desk with the round's brief](docs/images/client.jpg)
 
-**[⬇ Download the installer](../../releases/latest)** · Windows · Free · Your career save is never touched
+**[⬇ Download the installer](../../releases/latest)** · Windows & Mac · Free · Your career save is never touched
 
 ---
 
 ## Install
+
+**Windows**
 
 1. Download **`DressmakerMultiplayer-Setup-….exe`** from the [latest release](../../releases/latest).
 2. Close Dressmaker, then run the installer and click through it. It finds the game for you.
 3. Start Dressmaker from Steam. You'll see **Multiplayer** on the title screen.
 
 > **"Windows protected your PC"?** The installer isn't code-signed, so Windows may warn you. Click **More info → Run anyway**.
+
+**Mac**
+
+1. Download **`DressmakerMultiplayer-….pkg`** from the [latest release](../../releases/latest).
+2. Quit Dressmaker, then open the package and click through it. It finds the game in your Steam library and sets it up to load the mod (Steam closes for a moment and opens again). No admin password needed.
+3. Start Dressmaker from Steam. You'll see **Multiplayer** on the title screen.
+
+> **"Apple could not verify…"?** The package isn't signed by an Apple developer, so macOS blocks it the first time. Click **Done**, then open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the Dressmaker Multiplayer message.
+
+Mac and Windows players can sew in the same circle.
 
 Everyone who plays needs the mod installed. That's it — there's nothing else to set up.
 
@@ -78,7 +90,9 @@ Everyone in a match must be on the same version.
 
 ## Uninstalling
 
-*Windows Settings → Apps → **Dressmaker Multiplayer (mod for Dressmaker)** → Uninstall.*
+**Mac:** download **`DressmakerMultiplayer-Uninstall-….pkg`** from the [latest release](../../releases/latest) and open it. If the mod's installer added BepInEx, that goes too and Dressmaker's Steam launch option is cleared; a BepInEx you had before is left alone.
+
+**Windows:** *Windows Settings → Apps → **Dressmaker Multiplayer (mod for Dressmaker)** → Uninstall.*
 
 The uninstaller itself is `unins000.exe` in your Dressmaker game folder (in Steam: right-click Dressmaker → *Manage → Browse local files*). You can run it from there too.
 
@@ -113,9 +127,9 @@ dotnet build -c Release
 
 If the game is at the default Steam path (or you pass `-p:GameDir=...`), the build also copies the DLL into `BepInEx/plugins`.
 
-The installer uses [Inno Setup 6](https://jrsoftware.org/isinfo.php): `installer/DressmakerMultiplayer.iss`.
+The installer uses [Inno Setup 6](https://jrsoftware.org/isinfo.php): `installer/DressmakerMultiplayer.iss`. The Mac packages are built on macOS by `installer/mac/build-pkg.sh` (pkgbuild/productbuild; the scripts put the files in the user's Steam library and set the launch option), and `installer/mac/smoke-test.sh` checks install, update and uninstall against a fake home folder.
 
-Releases are built by a private pipeline that holds the reference assemblies. It builds the plugin and the installer (with BepInEx bundled), tests a fresh install, an update and an uninstall, and publishes them here. The in-game **Update** button downloads the plugin DLL from the latest release.
+Releases are built by a private pipeline that holds the reference assemblies. It builds the plugin, the Windows installer and the Mac packages (each with BepInEx bundled), tests a fresh install, an update and an uninstall, and publishes them here. The in-game **Update** button downloads the plugin DLL from the latest release.
 
 </details>
 

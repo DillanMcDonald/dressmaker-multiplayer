@@ -13,7 +13,8 @@ namespace DressmakerVersus.Net
     /// <summary>
     /// Self-update from the GitHub releases. Normally swaps in the release's plugin DLL (a loaded DLL can't be
     /// overwritten but can be renamed), then quits and has the game started again through Steam once it has closed.
-    /// If the DLL can't be swapped (no asset, no write access), runs the release's installer silently instead.
+    /// If the DLL can't be swapped (no asset, no write access), falls back to the release's installer: run silently
+    /// on Windows; on a Mac the installer package opens for the player to click through.
     /// </summary>
     internal static class Updater
     {
@@ -27,6 +28,14 @@ namespace DressmakerVersus.Net
         public static string Status { get; private set; } = "";
 
         private static string PluginPath => typeof(Updater).Assembly.Location;
+
+        private static bool Mac => Application.platform == RuntimePlatform.OSXPlayer;
+
+        /// <summary>This platform's installer among a release's assets: the Windows setup, or the Mac package (not its uninstaller).</summary>
+        private static bool IsInstaller(string name) =>
+            name != null && (Mac
+                ? name.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase) && name.IndexOf("Uninstall", StringComparison.OrdinalIgnoreCase) < 0
+                : name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>True if <paramref name="theirs"/> is a newer version than ours.</summary>
         public static bool IsNewer(string theirs) =>
@@ -65,7 +74,7 @@ namespace DressmakerVersus.Net
                     tag = (string)release["tag_name"];
                     var assets = release["assets"]?.ToList() ?? new System.Collections.Generic.List<JToken>();
                     dllUrl = (string)assets.FirstOrDefault(a => (string)a["name"] == PluginAsset)?["browser_download_url"];
-                    var exe = assets.FirstOrDefault(a => ((string)a["name"])?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true);
+                    var exe = assets.FirstOrDefault(a => IsInstaller((string)a["name"]));
                     exeUrl = (string)exe?["browser_download_url"];
                     exeName = (string)exe?["name"];
                 }
@@ -97,6 +106,17 @@ namespace DressmakerVersus.Net
             bool got = false;
             yield return Download(exeUrl, setup, tag, r => got = r);
             if (!got) yield break;
+            if (Mac)
+            {
+                // A Mac package can't run silently without an admin password; open it for the player instead.
+                Status = $"Opening the {tag} installer. The game will close; start it again once the installer's done.";
+                Plugin.Log.LogInfo($"Opening installer {setup}");
+                yield return new WaitForSecondsRealtime(2f);
+                try { Process.Start(new ProcessStartInfo("/usr/bin/open", $"\"{setup}\"") { UseShellExecute = false }); }
+                catch (Exception e) { Fail("Couldn't open the installer: " + e.Message); yield break; }
+                Application.Quit();
+                yield break;
+            }
             Status = $"Installing {tag}. The game will close and open again by itself.";
             Plugin.Log.LogInfo($"Running installer {setup}");
             yield return new WaitForSecondsRealtime(2f);
@@ -152,9 +172,14 @@ namespace DressmakerVersus.Net
             int pid = Process.GetCurrentProcess().Id;
             try
             {
-                Process.Start(new ProcessStartInfo("powershell.exe",
-                    $"-NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Sleep 2; Start-Process 'steam://rungameid/4019220'\"")
-                { UseShellExecute = false, CreateNoWindow = true });
+                if (Mac)
+                    Process.Start(new ProcessStartInfo("/bin/sh",
+                        $"-c \"while kill -0 {pid} 2>/dev/null; do sleep 0.5; done; sleep 2; /usr/bin/open steam://rungameid/4019220\"")
+                    { UseShellExecute = false, CreateNoWindow = true });
+                else
+                    Process.Start(new ProcessStartInfo("powershell.exe",
+                        $"-NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Sleep 2; Start-Process 'steam://rungameid/4019220'\"")
+                    { UseShellExecute = false, CreateNoWindow = true });
             }
             catch (Exception e) { Plugin.Log.LogWarning("Couldn't schedule the restart; start the game again yourself. " + e.Message); }
             Application.Quit();
