@@ -91,6 +91,9 @@ expect "$GAME/libdoorstop.dylib" yes
 expect "$GAME/BepInEx/core/BepInEx.dll" yes
 [ -x "$GAME/run_bepinex.sh" ] || { echo "FAIL: run_bepinex.sh not executable"; exit 1; }
 grep -q '^executable_name="Dressmaker.app/Contents/MacOS/Dressmaker"' "$GAME/run_bepinex.sh" || { echo "FAIL: executable_name"; exit 1; }
+# The launcher's arch preference must be one this Mac's arch accepts, or the game never starts.
+PREF=$(sed -n 's/^archpreference="\(.*\)"/\1/p' "$GAME/run_bepinex.sh")
+ARCHPREFERENCE="$PREF" arch /usr/bin/true || { echo "FAIL: arch rejects launcher preference '$PREF' on $(uname -m)"; exit 1; }
 [ "$(option "$A")" = "$WANT" ] || { echo "FAIL: launch option (account with entry): $(option "$A")"; exit 1; }
 [ "$(option "$B")" = "$WANT" ] || { echo "FAIL: launch option (account without entry): $(option "$B")"; exit 1; }
 grep -q '"Playtime"' "$A" && grep -q '"-novid"' "$A" && grep -q 'Someone \\"quoted\\"' "$A" || { echo "FAIL: other Steam settings not kept"; cat "$A"; exit 1; }

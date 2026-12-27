@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4
+
+Everyone in a circle needs the same version: the **Update** button next to a friend's circle does it in a click.
+
+**Mac**
+- Fixed: on Intel Macs the game quit straight away after installing the mod. The installer now sets BepInEx's launcher to start the game as Intel. If you installed 0.9.3 on an Intel Mac, run the 0.9.4 installer.
+
 ## 0.9.3
 
 Everyone in a circle needs the same version, so Windows players should update too: the **Update** button next to a friend's circle does it in a click.

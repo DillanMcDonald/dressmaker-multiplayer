@@ -26,6 +26,13 @@ fi
 if [ -f "$GAME/run_bepinex.sh" ]; then
   # Point the launcher at the game, for running it outside Steam too.
   sed -i '' 's|^executable_name=""|executable_name="Dressmaker.app/Contents/MacOS/Dressmaker"|' "$GAME/run_bepinex.sh"
+  # The launcher starts the game through arch with ARCHPREFERENCE=arm64,x86_64,
+  # and on an Intel Mac arch rejects the whole list ("Unknown architecture: arm64")
+  # so the game never starts. Intel Macs run it as x86_64 only.
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != "1" ]; then
+    sed -i '' 's|^archpreference="arm64,x86_64"|archpreference="x86_64"|' "$GAME/run_bepinex.sh"
+    say "Intel Mac: launcher set to x86_64"
+  fi
   chmod +x "$GAME/run_bepinex.sh"
 fi
 
